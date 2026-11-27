@@ -3,6 +3,7 @@
 Read `PayShield-AI-Java-Project.md` before planning or modifying any code. It is the source of truth for requirements, architecture, database schema, API design, ML pipeline, and testing scenarios.
 
 ## Tech Stack & Hard Boundaries
+- **Locked decisions:** `docs/decisions.md` pins versions (Spring Boot 4.1.3, JDK 21 via Maven toolchains, Tribuo 4.3.2 + protobuf 3.25.6 pin), risk gating/thresholds, simulator auth/faults, and the "Ledger Indigo" design tokens. Follow it unless the user changes a decision.
 - **Language & Runtime:** Java 21 LTS (enforce `<maven.compiler.release>21</maven.compiler.release>` in Maven; note local machine currently has JDK 25 installed—verify Spring Boot + Tribuo compatibility first).
 - **Build & Infra:** Maven multi-module (`pom.xml`, `mvnw.cmd`, `app/`, `simulator/`, `ml-training/`) + Docker Compose (`compose.yaml` with PostgreSQL). Do not require Kafka, Redis, or external ML services for MVP.
 - **Backend:** Spring Boot modular monolith (`identity`, `wallet`, `risk`, `payment`, `webhook`, `reconciliation`, `support`, `simulator`), Spring Web MVC + Jakarta Bean Validation, Spring Data JPA + PostgreSQL, Flyway (`db/migration/`), Spring Security, `@Scheduled`, `RestClient`, Resilience4j (optional), Actuator + Micrometer.

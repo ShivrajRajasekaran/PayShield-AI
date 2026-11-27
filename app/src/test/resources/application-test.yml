@@ -1,0 +1,7 @@
+payshield:
+  scheduling.enabled: false
+  provider.simupi:
+    api-key: test-sim-api-key-000000000000000000
+  webhook:
+    secrets: whsec_test_primary_00000000000000000,whsec_test_next_000000000000000000
+logging.level.com.payshield: DEBUG
