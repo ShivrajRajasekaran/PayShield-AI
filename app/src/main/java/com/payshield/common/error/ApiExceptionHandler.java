@@ -40,6 +40,14 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.internalServerError().body(Problems.of(ErrorCode.INTERNAL, "Something went wrong. Please try again."));
     }
 
+    /** Framework 5xx (e.g. HttpMessageNotWritableException) would otherwise be an unlogged 500; 4xx stay quiet. */
+    @Override
+    protected @Nullable ResponseEntity<Object> handleExceptionInternal(Exception ex, @Nullable Object body, HttpHeaders headers,
+                                                                       HttpStatusCode status, WebRequest request) {
+        if (status.is5xxServerError()) log.error("Framework exception type={}", ex.getClass().getName(), ex);
+        return super.handleExceptionInternal(ex, body, headers, status, request);
+    }
+
     @Override
     protected ResponseEntity<Object> createResponseEntity(@Nullable Object body, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         var problem = Problems.forStatus(status);

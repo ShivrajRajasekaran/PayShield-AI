@@ -31,7 +31,8 @@ class WalletApiIT {
            .andExpect(status().isOk())
            .andExpect(jsonPath("$.balancePaise").value(12_000_000))
            .andExpect(jsonPath("$.balance").value(120000.00))
-           .andExpect(jsonPath("$.balanceFormatted").value("₹1,20,000.00"));
+           .andExpect(jsonPath("$.balanceFormatted").value("₹1,20,000.00"))
+           .andExpect(content().string(containsString("\"balance\":120000.00")));             // scale survives on the wire
     }
 
     @Test void entriesArePaginatedNewestFirstAndCapped() throws Exception {
@@ -64,6 +65,25 @@ class WalletApiIT {
         mvc.perform(get("/api/v1/wallet/entries?size=1&page=1").with(me))
            .andExpect(jsonPath("$.items[0].type").value("CREDIT")).andExpect(jsonPath("$.items[0].balanceAfterPaise").value(50_000))
            .andExpect(jsonPath("$.hasNext").value(false));
+    }
+
+    @Test void sameInstantEntriesTieBreakById() throws Exception {
+        var g = fx.succeededUncredited(50_000);
+        var at = Instant.parse("2026-01-01T10:00:00Z");
+        entry(UUID.fromString("ffffffff-0000-4000-8000-000000000000"), g, "REVERSAL", 0, at);
+        entry(UUID.fromString("00000000-0000-4000-8000-000000000000"), g, "CREDIT", 50_000, at);
+        mvc.perform(get("/api/v1/wallet/entries").with(user(TestUsers.customer(g.customerId()))))
+           .andExpect(jsonPath("$.items[0].type").value("CREDIT")).andExpect(jsonPath("$.items[1].type").value("REVERSAL"));
+    }
+
+    /** offset = page * size beyond int range: Spring Data would throw (500); past-the-end pages are simply empty. */
+    @Test void pageBeyondIntOffsetIsEmptyNot500() throws Exception {
+        var g = fx.succeededUncredited(50_000);
+        entry(g, "CREDIT", 50_000, Instant.parse("2026-01-01T10:00:00Z"));
+        mvc.perform(get("/api/v1/wallet/entries?page=21474837&size=100").with(user(TestUsers.customer(g.customerId()))))
+           .andExpect(status().isOk())
+           .andExpect(jsonPath("$.items.length()").value(0)).andExpect(jsonPath("$.page").value(21474837))
+           .andExpect(jsonPath("$.size").value(100)).andExpect(jsonPath("$.hasNext").value(false));
     }
 
     @Test void outOfRangePagingIsNormalised() throws Exception {
@@ -105,9 +125,11 @@ class WalletApiIT {
             .andExpect(header().string("Allow", containsString("GET")));
     }
 
-    private void entry(Fixtures.Graph g, String type, long balanceAfter, Instant at) {
+    private void entry(Fixtures.Graph g, String type, long balanceAfter, Instant at) { entry(UUID.randomUUID(), g, type, balanceAfter, at); }
+
+    private void entry(UUID id, Fixtures.Graph g, String type, long balanceAfter, Instant at) {
         jdbc.sql("insert into wallet_entries(id,wallet_id,attempt_id,entry_type,amount_paise,balance_after_paise,created_at) values (?,?,?,?,50000,?,?)")
-            .params(UUID.randomUUID(), g.walletId(), g.attemptId(), type, balanceAfter, Timestamp.from(at)).update();
+            .params(id, g.walletId(), g.attemptId(), type, balanceAfter, Timestamp.from(at)).update();
     }
 
     /** Our ProblemDetail shape, and nothing that looks like a stack trace or framework class name. */
