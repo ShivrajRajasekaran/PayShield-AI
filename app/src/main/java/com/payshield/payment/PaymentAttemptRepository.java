@@ -15,4 +15,6 @@ public interface PaymentAttemptRepository extends JpaRepository<PaymentAttempt, 
     /** Unlocked scalar read: intent_id is immutable, so it is safe to resolve before taking the intent lock. */
     @Query("select a.intentId from PaymentAttempt a where a.id = :id")
     Optional<UUID> findIntentIdById(UUID id);
+
+    Optional<PaymentAttempt> findFirstByIntentIdOrderByCreatedAtDesc(UUID intentId);
 }

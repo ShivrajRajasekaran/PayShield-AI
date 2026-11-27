@@ -33,7 +33,7 @@ class PaymentAttemptTest {
             case NOT_CREDITED -> {}
             case CREDITED -> a.markWalletCredited(T0);
             case CREDIT_EXCEPTION -> a.markCreditException(T0, T1);
-            case REVERSED -> a.markWalletReversed(T0);
+            case REVERSED -> { a.markWalletCredited(T0); a.markWalletReversed(T0); }
         }
         a.setRecovery(r, T0);
         return a;
@@ -76,11 +76,19 @@ class PaymentAttemptTest {
         assertThat(a.getNextCheckAt()).isEqualTo(T1.plus(PaymentAttempt.CREDIT_SAFETY_NET));
     }
 
-    @Test void succeededKeepsAnAlreadyScheduledCheck() {
+    @Test void succeededKeepsAnEarlierScheduledCheck() {
         var a = fresh();
-        a.scheduleCheck(T2);
+        a.scheduleCheck(T1);
         a.applyProviderStatus(ProviderStatus.SUCCEEDED, T1);
-        assertThat(a.getNextCheckAt()).isEqualTo(T2);
+        assertThat(a.getNextCheckAt()).isEqualTo(T1);
+    }
+
+    /** A far-off confirmation check must not delay the credit safety net. */
+    @Test void succeededPullsALaterScheduledCheckForwardToTheSafetyNet() {
+        var a = fresh();
+        a.scheduleCheck(T2);                                          // T0+60s > T1+30s
+        a.applyProviderStatus(ProviderStatus.SUCCEEDED, T1);
+        assertThat(a.getNextCheckAt()).isEqualTo(T1.plus(PaymentAttempt.CREDIT_SAFETY_NET));
     }
 
     @Test void nonTerminalStatusDoesNotClaimVerification() {
@@ -146,6 +154,20 @@ class PaymentAttemptTest {
         var refunding = in(ProviderStatus.SUCCEEDED, WalletStatus.NOT_CREDITED, RecoveryStatus.REFUND_PENDING);
         assertThatThrownBy(() -> refunding.markWalletCredited(T1)).isInstanceOf(IllegalStateException.class);
         assertThat(refunding.getWalletStatus()).isEqualTo(WalletStatus.NOT_CREDITED);
+    }
+
+    @ParameterizedTest @EnumSource(value = WalletStatus.class, names = "CREDITED", mode = EnumSource.Mode.EXCLUDE)
+    void markWalletReversedRequiresACredit(WalletStatus from) {
+        var a = in(ProviderStatus.SUCCEEDED, from, RecoveryStatus.NONE);
+        assertThatThrownBy(() -> a.markWalletReversed(T1)).isInstanceOf(IllegalStateException.class);
+        assertThat(a.getWalletStatus()).isEqualTo(from);
+    }
+
+    @Test void markWalletReversedAfterCredit() {
+        var a = in(ProviderStatus.SUCCEEDED, WalletStatus.CREDITED, RecoveryStatus.NONE);
+        a.markWalletReversed(T1);
+        assertThat(a.getWalletStatus()).isEqualTo(WalletStatus.REVERSED);
+        assertThat(a.getUpdatedAt()).isEqualTo(T1);
     }
 
     // ------------------------------------------------------------------ recovery status

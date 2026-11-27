@@ -52,7 +52,11 @@ public class PaymentAttempt {
         if (r == TransitionResult.APPLIED) {
             providerStatus = to; updatedAt = now;
             switch (to) {
-                case SUCCEEDED -> { providerVerifiedAt = now; if (nextCheckAt == null) nextCheckAt = now.plus(CREDIT_SAFETY_NET); }
+                case SUCCEEDED -> {
+                    providerVerifiedAt = now;
+                    var safetyNet = now.plus(CREDIT_SAFETY_NET);
+                    if (nextCheckAt == null || nextCheckAt.isAfter(safetyNet)) nextCheckAt = safetyNet;
+                }
                 case FAILED -> { providerVerifiedAt = now; nextCheckAt = null; }
                 default -> {}
             }
@@ -122,7 +126,11 @@ public class PaymentAttempt {
     public void markCreditException(Instant now, Instant nextCheck) {
         walletStatus = WalletStatus.CREDIT_EXCEPTION; recoveryStatus = RecoveryStatus.RECONCILIATION_PENDING; nextCheckAt = nextCheck; updatedAt = now;
     }
-    public void markWalletReversed(Instant now) { walletStatus = WalletStatus.REVERSED; updatedAt = now; }
+    /** Only a credit can be reversed. */
+    public void markWalletReversed(Instant now) {
+        if (walletStatus != WalletStatus.CREDITED) throw new IllegalStateException("wallet is " + walletStatus + ", not CREDITED");
+        walletStatus = WalletStatus.REVERSED; updatedAt = now;
+    }
 
     /**
      * Forward-only: REFUNDED/REVERSED are final, REFUND_PENDING may only resolve or escalate. RECONCILIATION_PENDING → NONE

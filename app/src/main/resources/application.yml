@@ -5,11 +5,15 @@ spring:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:5432/payshield
     username: ${POSTGRES_USER:payshield}
     password: ${POSTGRES_PASSWORD:}
+    # pgjdbc would otherwise copy row values ("Key (customer_id, idempotency_key)=(...)", emails) into exception messages and logs.
+    hikari.data-source-properties.logServerErrorDetail: false
   jpa:
     open-in-view: false
     hibernate.ddl-auto: validate
     properties.hibernate.jdbc.time_zone: UTC
   flyway.enabled: true
+  # Money is integer paise: 500.5 must be a 400, never silently truncated to 500.
+  jackson.deserialization.accept-float-as-int: false
 server:
   port: 8080
   error:

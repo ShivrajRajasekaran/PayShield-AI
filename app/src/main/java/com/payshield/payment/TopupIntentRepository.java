@@ -11,4 +11,9 @@ public interface TopupIntentRepository extends JpaRepository<TopupIntent, UUID> 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select i from TopupIntent i where i.id = :id")
     Optional<TopupIntent> findByIdForUpdate(UUID id);
+
+    Optional<TopupIntent> findByCustomerIdAndIdempotencyKey(UUID customerId, String idempotencyKey);
+
+    /** Ownership is part of the lookup: another customer's intent is indistinguishable from a missing one. */
+    Optional<TopupIntent> findByIdAndCustomerId(UUID id, UUID customerId);
 }
