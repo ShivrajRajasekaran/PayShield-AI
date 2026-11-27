@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 class HomeController {
     @GetMapping("/")
     String home(@AuthenticationPrincipal CustomerPrincipal user) {
+        if (user == null) return "redirect:/login";   // a principal of another type (resolves to null)
         return user.role() == Role.ADMIN ? "redirect:/admin/reconciliation" : "redirect:/wallet";
     }
 }

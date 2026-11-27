@@ -3,7 +3,6 @@ package com.payshield.identity;
 import com.payshield.wallet.Wallet;
 import com.payshield.wallet.WalletRepository;
 import java.time.Clock;
-import java.util.Locale;
 import java.util.UUID;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -23,7 +22,7 @@ public class CustomerRegistration {
     @Transactional
     public UUID register(String email, String rawPassword, Role role) {
         var now = clock.instant();
-        var c = customers.save(new Customer(UUID.randomUUID(), email.trim().toLowerCase(Locale.ROOT), encoder.encode(rawPassword), role, now));
+        var c = customers.save(new Customer(UUID.randomUUID(), Emails.normalise(email), encoder.encode(rawPassword), role, now));
         if (role == Role.CUSTOMER) wallets.save(new Wallet(UUID.randomUUID(), c.getId(), now));
         return c.getId();
     }

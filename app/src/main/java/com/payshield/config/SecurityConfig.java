@@ -25,6 +25,7 @@ import org.springframework.security.web.authentication.DelegatingAuthenticationE
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
@@ -39,6 +40,7 @@ public class SecurityConfig {
         RequestMatcher api = PathPatternRequestMatcher.withDefaults().matcher("/api/**");
         var deniedHandlers = new LinkedHashMap<RequestMatcher, AccessDeniedHandler>();
         deniedHandlers.put(api, SecurityConfig::apiAccessDenied);
+        var pageDenied = new AccessDeniedHandlerImpl();
         return http
             .authorizeHttpRequests(a -> a
                 .requestMatchers("/css/**", "/js/**", "/fonts/**", "/img/**", "/webjars/**", "/login", "/error").permitAll()
@@ -49,20 +51,26 @@ public class SecurityConfig {
                 .anyRequest().authenticated())
             .formLogin(f -> f.loginPage("/login").defaultSuccessUrl("/", true).permitAll())
             .logout(l -> l.logoutSuccessUrl("/login?logout"))
-            .csrf(c -> c.ignoringRequestMatchers(WEBHOOKS))                       // ONLY the webhook route
+            .csrf(c -> c.ignoringRequestMatchers(                                  // ONLY webhook POSTs
+                PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, WEBHOOKS)))
             // fetch() would silently follow a 302 to /login, so the API answers 401 / 403 ProblemDetail instead.
             // Explicit delegates: with defaultAuthenticationEntryPointFor, Security 7 sends unmatched paths to the FIRST
-            // registered entry point (pages got 401 instead of the login redirect). Pages keep the default 403 handler.
+            // registered entry point (pages got 401 instead of the login redirect).
             .exceptionHandling(e -> e
                 .authenticationEntryPoint(DelegatingAuthenticationEntryPoint.builder()
                     .addEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), api)
                     .defaultEntryPoint(new LoginUrlAuthenticationEntryPoint("/login"))
                     .build())
-                .accessDeniedHandler(new RequestMatcherDelegatingAccessDeniedHandler(deniedHandlers, new AccessDeniedHandlerImpl())))
+                // Pages: a stale form token (expired session on sign-in/sign-out) goes back to sign-in; other denials stay 403.
+                .accessDeniedHandler(new RequestMatcherDelegatingAccessDeniedHandler(deniedHandlers, (request, response, ex) -> {
+                    if (ex instanceof CsrfException) response.sendRedirect(request.getContextPath() + "/login?expired");
+                    else pageDenied.handle(request, response, ex);
+                })))
             .headers(h -> h
                 .contentSecurityPolicy(csp -> csp.policyDirectives(
                     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
-                    + "connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'"))
+                    + "connect-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'"))
+                .referrerPolicy(r -> r.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
                 .frameOptions(f -> f.deny()))
             .build();
     }

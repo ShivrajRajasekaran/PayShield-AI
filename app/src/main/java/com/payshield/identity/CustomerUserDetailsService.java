@@ -12,7 +12,7 @@ class CustomerUserDetailsService implements UserDetailsService {
 
     @Override
     public UserDetails loadUserByUsername(String email) {
-        return customers.findByEmailIgnoreCase(email)
+        return customers.findByEmailIgnoreCase(Emails.normalise(email))
             .map(c -> new CustomerPrincipal(c.getId(), c.getPasswordHash(), c.getRole()))
             .orElseThrow(() -> new UsernameNotFoundException("bad credentials"));   // never echo the email
     }

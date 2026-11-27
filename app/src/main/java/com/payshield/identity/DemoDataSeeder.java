@@ -1,5 +1,7 @@
 package com.payshield.identity;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -8,7 +10,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 
-/** Seeds demo users from env vars. Profile `demo` only; refuses blank passwords. Logs no credentials. */
+/** Seeds demo users from env vars. Profile `demo` only; refuses unusable passwords. Logs no credentials. */
 @Configuration(proxyBeanMethods = false)
 @Profile("demo")
 class DemoDataSeeder {
@@ -21,10 +23,21 @@ class DemoDataSeeder {
                                     @Value("${PAYSHIELD_DEMO_CUSTOMER_PASSWORD:}") String customerPw,
                                     @Value("${PAYSHIELD_DEMO_ADMIN_PASSWORD:}") String adminPw) {
         return args -> {
-            if (customerPw.isBlank() || adminPw.isBlank()) throw new IllegalStateException("Demo passwords must be set via env (see .env.example)");
+            requireUsable("PAYSHIELD_DEMO_CUSTOMER_PASSWORD", customerPw);
+            requireUsable("PAYSHIELD_DEMO_ADMIN_PASSWORD", adminPw);
             if (customers.findByEmailIgnoreCase(CUSTOMER_EMAIL).isEmpty()) registration.register(CUSTOMER_EMAIL, customerPw, Role.CUSTOMER);
             if (customers.findByEmailIgnoreCase(ADMIN_EMAIL).isEmpty()) registration.register(ADMIN_EMAIL, adminPw, Role.ADMIN);
             log.info("Demo users present");
         };
+    }
+
+    /** Messages name the variable, never the value. bcrypt silently ignores bytes beyond 72. */
+    private static void requireUsable(String env, String password) {
+        var problem = password.isBlank() ? "is not set"
+            : password.equals("replace-me") ? "still holds the .env.example placeholder"
+            : password.length() < 12 ? "must be at least 12 characters"
+            : password.getBytes(UTF_8).length > 72 ? "must be at most 72 bytes (bcrypt limit)"
+            : null;
+        if (problem != null) throw new IllegalStateException(env + " " + problem + " (see .env.example)");
     }
 }

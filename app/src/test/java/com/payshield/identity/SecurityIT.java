@@ -44,13 +44,29 @@ class SecurityIT {
     @Test void apiPostWithStaleCsrfTokenIsRejectedAsCsrfInvalid() throws Exception {
         expectProblem(mvc.perform(post("/api/v1/topups").with(user(TestUsers.customer())).with(csrf().useInvalidToken())), "CSRF_INVALID");
     }
+    /** The real expired-session path: the session is gone, api.js still sends the page's old token (or none). */
+    @Test void anonymousApiPostWithStaleOrMissingCsrfTokenIsCsrfInvalidNot401() throws Exception {
+        expectProblem(mvc.perform(post("/api/v1/topups").header("X-CSRF-TOKEN", "stale-token-from-expired-session")), "CSRF_INVALID");
+        expectProblem(mvc.perform(post("/api/v1/topups")), "CSRF_INVALID");
+    }
+    @Test void pageCsrfFailureRedirectsToExpiredLogin() throws Exception {
+        mvc.perform(post("/logout").with(user(TestUsers.customer())).with(csrf().useInvalidToken()))
+           .andExpect(redirectedUrl("/login?expired"));
+        mvc.perform(post("/login").with(csrf().useInvalidToken()).param("username", "a@payshield.test").param("password", "x"))
+           .andExpect(redirectedUrl("/login?expired"));
+    }
+    @Test void homeWithForeignPrincipalTypeGoesToLogin() throws Exception {
+        mvc.perform(get("/").with(user("someone").roles("CUSTOMER"))).andExpect(redirectedUrl("/login"));
+    }
     @Test void customerHittingAdminApiGetsForbiddenProblem() throws Exception {
         expectProblem(mvc.perform(get("/api/v1/admin/anything").with(user(TestUsers.customer()))), "FORBIDDEN");
     }
     @Test void securityHeadersPresent() throws Exception {
         mvc.perform(get("/login"))
            .andExpect(header().string("Content-Security-Policy", containsString("script-src 'self'")))
+           .andExpect(header().string("Content-Security-Policy", containsString("object-src 'none'")))
            .andExpect(header().string("Content-Security-Policy", org.hamcrest.Matchers.not(containsString("unsafe-inline"))))
+           .andExpect(header().string("Referrer-Policy", "strict-origin-when-cross-origin"))
            .andExpect(header().string("X-Frame-Options", "DENY"));
     }
 

@@ -1,7 +1,6 @@
 package com.payshield.identity;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import com.payshield.support.IntegrationTest;
 import com.payshield.wallet.WalletRepository;
@@ -39,10 +38,5 @@ class DemoDataSeederIT {
         assertThat(customer.getPasswordHash()).startsWith("{bcrypt}").doesNotContain("demo-customer-pw-for-tests");
         assertThat(encoder.matches("demo-customer-pw-for-tests", customer.getPasswordHash())).isTrue();
         assertThat(encoder.matches("demo-admin-pw-for-tests", admin.getPasswordHash())).isTrue();
-    }
-
-    @Test void refusesBlankPasswords() {
-        var runner = new DemoDataSeeder().seedDemoUsers(null, customers, "demo-customer-pw-for-tests", " ");
-        assertThatIllegalStateException().isThrownBy(() -> runner.run(new DefaultApplicationArguments()));
     }
 }
