@@ -27,9 +27,12 @@ public class AuditLog {
      * VPAs, phone numbers, tokens or request bodies; the audit trail is append-only, so PII written here cannot be erased.
      *
      * @param details serialised as a JSON object; {@code null} means {@code {}}
-     * @throws IllegalArgumentException if {@code details} does not serialise to a JSON object
+     * @throws IllegalArgumentException if {@code entityType}/{@code action} break the schema's length limits, or
+     *         {@code details} does not serialise to a JSON object — checked before any SQL runs
      */
     public void record(String entityType, UUID entityId, Actor actor, String action, Map<String, ?> details) {
+        requireLength(entityType, 32, "entityType");
+        requireLength(action, 48, "action");
         var tree = json.valueToTree(details == null ? Map.of() : details);
         if (!tree.isObject()) throw new IllegalArgumentException("audit details must serialise to a JSON object");
         String cid = MDC.get("correlationId");
@@ -41,6 +44,10 @@ public class AuditLog {
             .param("cid", cid != null && CORRELATION_ID.matcher(cid).matches() ? cid : null)
             .param("details", json.writeValueAsString(tree))
             .update();
+    }
+
+    private static void requireLength(String value, int max, String name) {
+        if (value == null || value.isEmpty() || value.length() > max) throw new IllegalArgumentException(name + " must be 1.." + max + " chars");
     }
 
     public List<Event> timeline(String entityType, UUID entityId) {

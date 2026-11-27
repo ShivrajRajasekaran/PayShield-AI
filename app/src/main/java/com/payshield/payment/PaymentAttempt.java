@@ -2,12 +2,19 @@ package com.payshield.payment;
 
 import com.payshield.payment.state.*;
 import jakarta.persistence.*;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 
 @Entity
 @Table(name = "payment_attempts")
 public class PaymentAttempt {
+    /**
+     * Due-sweep safety net for a verified-but-uncredited attempt: if the process dies between committing SUCCEEDED and
+     * crediting, the sweep still finds the attempt via next_check_at. Crediting clears it.
+     */
+    public static final Duration CREDIT_SAFETY_NET = Duration.ofSeconds(30);
+
     @Id private UUID id;
     @Column(name = "intent_id", nullable = false, updatable = false) private UUID intentId;
     @Column(name = "wallet_id", nullable = false, updatable = false) private UUID walletId;
@@ -44,41 +51,70 @@ public class PaymentAttempt {
         var r = ProviderStatusTransitions.evaluate(providerStatus, to);
         if (r == TransitionResult.APPLIED) {
             providerStatus = to; updatedAt = now;
-            if (to.isTerminal()) { providerVerifiedAt = now; nextCheckAt = null; }
+            switch (to) {
+                case SUCCEEDED -> { providerVerifiedAt = now; if (nextCheckAt == null) nextCheckAt = now.plus(CREDIT_SAFETY_NET); }
+                case FAILED -> { providerVerifiedAt = now; nextCheckAt = null; }
+                default -> {}
+            }
         }
         return r;
     }
 
-    public void accepted(String providerReference, Instant now, Instant confirmationDeadline) {
+    /** @return CONFLICT (and escalates) if the provider answers with a reference other than the one already bound. */
+    public TransitionResult accepted(String providerReference, Instant now, Instant confirmationDeadline) {
+        if (this.providerReference != null && !this.providerReference.equals(providerReference)) {
+            escalate(now); updatedAt = now;
+            return TransitionResult.CONFLICT;
+        }
         bindProviderReference(providerReference);
-        initiationOutcome = InitiationOutcome.ACCEPTED;
-        if (initiatedAt == null) initiatedAt = now;
+        recordInitiation(InitiationOutcome.ACCEPTED, now);
         if (providerStatus.isUnresolved()) nextCheckAt = confirmationDeadline;
-        updatedAt = now;
+        return TransitionResult.APPLIED;
     }
-    public void rejected(Instant now) {
-        initiationOutcome = InitiationOutcome.REJECTED; if (initiatedAt == null) initiatedAt = now;
-        applyProviderStatus(ProviderStatus.FAILED, now);
+
+    /**
+     * @return APPLIED when the attempt is now FAILED — callers reopen the intent ONLY then; CONFLICT (and escalates,
+     *         keeping the recorded initiation outcome) when the provider already confirmed success.
+     */
+    public TransitionResult rejected(Instant now) {
+        var r = applyProviderStatus(ProviderStatus.FAILED, now);
+        if (r == TransitionResult.CONFLICT) { escalate(now); updatedAt = now; }
+        else recordInitiation(InitiationOutcome.REJECTED, now);
+        return r;
     }
-    /** A late timeout answer for an already verified attempt changes nothing but the recorded initiation outcome. */
+
+    /** A late timeout answer for an already verified attempt changes nothing it already knows. */
     public void indeterminate(Instant now, Instant nextCheck) {
-        initiationOutcome = InitiationOutcome.INDETERMINATE; if (initiatedAt == null) initiatedAt = now;
         applyProviderStatus(ProviderStatus.UNKNOWN, now);
-        if (providerStatus.isTerminal()) return;
+        if (providerStatus.isTerminal()) {
+            if (initiationOutcome == null) recordInitiation(InitiationOutcome.INDETERMINATE, now);
+            return;
+        }
+        recordInitiation(InitiationOutcome.INDETERMINATE, now);
         if (recoveryStatus == RecoveryStatus.NONE) recoveryStatus = RecoveryStatus.RECONCILIATION_PENDING;
-        nextCheckAt = nextCheck; updatedAt = now;
+        nextCheckAt = nextCheck;
     }
+
+    private void recordInitiation(InitiationOutcome outcome, Instant now) {
+        initiationOutcome = outcome; if (initiatedAt == null) initiatedAt = now; updatedAt = now;
+    }
+
+    /** @throws IllegalStateException on a different reference; use {@link #accepted} for provider answers. */
     public void bindProviderReference(String ref) {
         if (providerReference == null) providerReference = ref;
         else if (!providerReference.equals(ref)) throw new IllegalStateException("provider reference changed");
     }
 
-    public boolean isCreditEligible() {
-        return providerStatus == ProviderStatus.SUCCEEDED
-            && (walletStatus == WalletStatus.NOT_CREDITED || walletStatus == WalletStatus.CREDIT_EXCEPTION)
-            && EnumSet.of(RecoveryStatus.NONE, RecoveryStatus.RECONCILIATION_PENDING, RecoveryStatus.ESCALATED).contains(recoveryStatus);
+    /** Verified success, not yet credited, and no money-returning recovery under way. */
+    public static boolean isCreditEligible(ProviderStatus p, WalletStatus w, RecoveryStatus r) {
+        return p == ProviderStatus.SUCCEEDED
+            && (w == WalletStatus.NOT_CREDITED || w == WalletStatus.CREDIT_EXCEPTION)
+            && EnumSet.of(RecoveryStatus.NONE, RecoveryStatus.RECONCILIATION_PENDING, RecoveryStatus.ESCALATED).contains(r);
     }
+    public boolean isCreditEligible() { return isCreditEligible(providerStatus, walletStatus, recoveryStatus); }
+
     public void markWalletCredited(Instant now) {
+        if (!isCreditEligible()) throw new IllegalStateException("attempt is not credit-eligible");
         walletStatus = WalletStatus.CREDITED; updatedAt = now;
         if (recoveryStatus == RecoveryStatus.RECONCILIATION_PENDING) recoveryStatus = RecoveryStatus.NONE;
         nextCheckAt = null;
@@ -87,10 +123,25 @@ public class PaymentAttempt {
         walletStatus = WalletStatus.CREDIT_EXCEPTION; recoveryStatus = RecoveryStatus.RECONCILIATION_PENDING; nextCheckAt = nextCheck; updatedAt = now;
     }
     public void markWalletReversed(Instant now) { walletStatus = WalletStatus.REVERSED; updatedAt = now; }
-    public void setRecovery(RecoveryStatus status, Instant now) { recoveryStatus = status; updatedAt = now; }
+
+    /**
+     * Forward-only: REFUNDED/REVERSED are final, REFUND_PENDING may only resolve or escalate. RECONCILIATION_PENDING → NONE
+     * stays allowed (reconciliation resolving a case). Setting the current value is a no-op.
+     */
+    public void setRecovery(RecoveryStatus to, Instant now) {
+        if (to == recoveryStatus) return;
+        boolean allowed = switch (recoveryStatus) {
+            case REFUNDED, REVERSED -> false;
+            case REFUND_PENDING -> to == RecoveryStatus.REFUNDED || to == RecoveryStatus.REVERSED || to == RecoveryStatus.ESCALATED;
+            case NONE, RECONCILIATION_PENDING, ESCALATED -> true;
+        };
+        if (!allowed) throw new IllegalStateException("recovery " + recoveryStatus + " -> " + to + " not allowed");
+        recoveryStatus = to; updatedAt = now;
+    }
     public void escalate(Instant now) {
-        if (EnumSet.of(RecoveryStatus.NONE, RecoveryStatus.RECONCILIATION_PENDING).contains(recoveryStatus)) recoveryStatus = RecoveryStatus.ESCALATED;
-        updatedAt = now;
+        if (recoveryStatus == RecoveryStatus.NONE || recoveryStatus == RecoveryStatus.RECONCILIATION_PENDING) {
+            recoveryStatus = RecoveryStatus.ESCALATED; updatedAt = now;
+        }
     }
     public void scheduleCheck(Instant at) { nextCheckAt = at; }
     public CustomerView view() { return CustomerView.derive(providerStatus, walletStatus, recoveryStatus); }
@@ -99,7 +150,8 @@ public class PaymentAttempt {
     public long getAmountPaise() { return amountPaise; } public String getCurrency() { return currency; } public String getProvider() { return provider; }
     public String getProviderReference() { return providerReference; } public String getIdempotencyKey() { return idempotencyKey; }
     public ProviderStatus getProviderStatus() { return providerStatus; } public WalletStatus getWalletStatus() { return walletStatus; }
-    public RecoveryStatus getRecoveryStatus() { return recoveryStatus; } public Instant getCreatedAt() { return createdAt; }
+    public RecoveryStatus getRecoveryStatus() { return recoveryStatus; } public InitiationOutcome getInitiationOutcome() { return initiationOutcome; }
+    public Instant getCreatedAt() { return createdAt; } public Instant getUpdatedAt() { return updatedAt; }
     public Instant getInitiatedAt() { return initiatedAt; } public Instant getProviderVerifiedAt() { return providerVerifiedAt; }
     public Instant getNextCheckAt() { return nextCheckAt; }
 }

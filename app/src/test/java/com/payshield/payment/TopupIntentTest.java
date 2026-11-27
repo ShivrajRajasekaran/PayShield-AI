@@ -1,6 +1,7 @@
 package com.payshield.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -29,6 +30,16 @@ class TopupIntentTest {
         assertThat(i.getStatus()).isEqualTo(IntentStatus.PAYING);
         i.reopen(T0);
         assertThat(i.getStatus()).isEqualTo(IntentStatus.OPEN);
+    }
+
+    @Test void onlyAnOpenIntentCanStartPaying() {
+        var paying = open();
+        paying.markPaying(T0);
+        assertThatThrownBy(() -> paying.markPaying(T0)).isInstanceOf(IllegalStateException.class);
+        var closed = open();
+        closed.close(T0);
+        assertThatThrownBy(() -> closed.markPaying(T0)).isInstanceOf(IllegalStateException.class);
+        assertThat(closed.getStatus()).isEqualTo(IntentStatus.CLOSED);
     }
 
     @Test void closedIntentIsNotReopenedOrExpired() {

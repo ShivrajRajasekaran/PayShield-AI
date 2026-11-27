@@ -18,14 +18,14 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class PaymentAttemptTest {
-    static final Instant T0 = Instant.parse("2026-01-01T10:00:00Z"), T1 = T0.plusSeconds(5);
+    static final Instant T0 = Instant.parse("2026-01-01T10:00:00Z"), T1 = T0.plusSeconds(5), T2 = T0.plusSeconds(60);
 
     static PaymentAttempt fresh() {
         var intent = TopupIntent.open(UUID.randomUUID(), UUID.randomUUID(), 50_000, "idem-key-1234", "0".repeat(64), T0, T0.plus(Duration.ofMinutes(15)));
         return PaymentAttempt.start(intent, null, "simupi", T0);
     }
 
-    /** Drives a fresh attempt to the given state through its public methods only. */
+    /** Drives a fresh attempt to a REACHABLE state through its public (guarded) methods only. */
     static PaymentAttempt in(ProviderStatus p, WalletStatus w, RecoveryStatus r) {
         var a = fresh();
         if (p != ProviderStatus.NOT_STARTED) a.applyProviderStatus(p, T0);
@@ -47,17 +47,40 @@ class PaymentAttemptTest {
         assertThat(a.getIdempotencyKey()).isEqualTo("ps-" + a.getId()).matches("^[A-Za-z0-9-]{8,64}$");
         assertThat(a.getAmountPaise()).isEqualTo(50_000);
         assertThat(a.getCurrency()).isEqualTo("INR");
+        assertThat(a.getInitiationOutcome()).isNull();
         assertThat(a.getProviderVerifiedAt()).isNull();
         assertThat(a.getNextCheckAt()).isNull();
     }
 
+    // ------------------------------------------------------------------ provider status
+
     @ParameterizedTest @EnumSource(value = ProviderStatus.class, names = {"SUCCEEDED", "FAILED"})
-    void terminalStatusRecordsVerificationAndClearsNextCheck(ProviderStatus terminal) {
+    void terminalStatusRecordsVerification(ProviderStatus terminal) {
         var a = fresh();
-        a.scheduleCheck(T1);
         assertThat(a.applyProviderStatus(terminal, T1)).isEqualTo(TransitionResult.APPLIED);
         assertThat(a.getProviderVerifiedAt()).isEqualTo(T1);
+    }
+
+    @Test void failedClearsNextCheck() {
+        var a = fresh();
+        a.scheduleCheck(T2);
+        a.applyProviderStatus(ProviderStatus.FAILED, T1);
         assertThat(a.getNextCheckAt()).isNull();
+    }
+
+    /** A crash between committing SUCCEEDED and crediting must still leave the attempt on the due-sweep. */
+    @Test void succeededSchedulesCreditSafetyNet() {
+        var a = fresh();
+        a.applyProviderStatus(ProviderStatus.SUCCEEDED, T1);
+        assertThat(PaymentAttempt.CREDIT_SAFETY_NET).isEqualTo(Duration.ofSeconds(30));
+        assertThat(a.getNextCheckAt()).isEqualTo(T1.plus(PaymentAttempt.CREDIT_SAFETY_NET));
+    }
+
+    @Test void succeededKeepsAnAlreadyScheduledCheck() {
+        var a = fresh();
+        a.scheduleCheck(T2);
+        a.applyProviderStatus(ProviderStatus.SUCCEEDED, T1);
+        assertThat(a.getNextCheckAt()).isEqualTo(T2);
     }
 
     @Test void nonTerminalStatusDoesNotClaimVerification() {
@@ -77,6 +100,8 @@ class PaymentAttemptTest {
         assertThat(a.getProviderVerifiedAt()).isEqualTo(T0);
     }
 
+    // ------------------------------------------------------------------ credit eligibility & wallet status
+
     /** The ONLY credit-eligible states: verified success, not yet credited, no money-returning recovery under way. */
     static final Set<String> ELIGIBLE = Set.of(
             "SUCCEEDED/NOT_CREDITED/NONE", "SUCCEEDED/NOT_CREDITED/RECONCILIATION_PENDING", "SUCCEEDED/NOT_CREDITED/ESCALATED",
@@ -90,8 +115,14 @@ class PaymentAttemptTest {
     @ParameterizedTest @MethodSource("allStates")
     void creditEligibilityTruthTable(String state) {
         var s = state.split("/");
-        var a = in(ProviderStatus.valueOf(s[0]), WalletStatus.valueOf(s[1]), RecoveryStatus.valueOf(s[2]));
-        assertThat(a.isCreditEligible()).isEqualTo(ELIGIBLE.contains(state));
+        assertThat(PaymentAttempt.isCreditEligible(ProviderStatus.valueOf(s[0]), WalletStatus.valueOf(s[1]), RecoveryStatus.valueOf(s[2])))
+                .isEqualTo(ELIGIBLE.contains(state));
+    }
+
+    @Test void instanceEligibilityUsesCurrentState() {
+        assertThat(fresh().isCreditEligible()).isFalse();
+        assertThat(in(ProviderStatus.SUCCEEDED, WalletStatus.NOT_CREDITED, RecoveryStatus.NONE).isCreditEligible()).isTrue();
+        assertThat(in(ProviderStatus.SUCCEEDED, WalletStatus.CREDITED, RecoveryStatus.NONE).isCreditEligible()).isFalse();
     }
 
     @Test void markWalletCreditedResolvesPendingReconciliation() {
@@ -108,13 +139,51 @@ class PaymentAttemptTest {
         assertThat(a.getRecoveryStatus()).isEqualTo(RecoveryStatus.ESCALATED);
     }
 
+    @Test void markWalletCreditedRefusesIneligibleAttempt() {
+        assertThatThrownBy(() -> fresh().markWalletCredited(T1)).isInstanceOf(IllegalStateException.class);
+        var credited = in(ProviderStatus.SUCCEEDED, WalletStatus.CREDITED, RecoveryStatus.NONE);
+        assertThatThrownBy(() -> credited.markWalletCredited(T1)).isInstanceOf(IllegalStateException.class);
+        var refunding = in(ProviderStatus.SUCCEEDED, WalletStatus.NOT_CREDITED, RecoveryStatus.REFUND_PENDING);
+        assertThatThrownBy(() -> refunding.markWalletCredited(T1)).isInstanceOf(IllegalStateException.class);
+        assertThat(refunding.getWalletStatus()).isEqualTo(WalletStatus.NOT_CREDITED);
+    }
+
+    // ------------------------------------------------------------------ recovery status
+
+    /** Recovery is forward-only: verified money-return outcomes are final; a pending refund can only resolve or escalate. */
+    static final Set<String> FORBIDDEN_RECOVERY = Set.of(
+            "REFUNDED/NONE", "REFUNDED/RECONCILIATION_PENDING", "REFUNDED/REFUND_PENDING", "REFUNDED/REVERSED", "REFUNDED/ESCALATED",
+            "REVERSED/NONE", "REVERSED/RECONCILIATION_PENDING", "REVERSED/REFUND_PENDING", "REVERSED/REFUNDED", "REVERSED/ESCALATED",
+            "REFUND_PENDING/NONE", "REFUND_PENDING/RECONCILIATION_PENDING");
+
+    static Stream<String> allRecoveryPairs() {
+        return Stream.of(RecoveryStatus.values()).flatMap(f -> Stream.of(RecoveryStatus.values()).map(t -> f + "/" + t));
+    }
+
+    @ParameterizedTest @MethodSource("allRecoveryPairs")
+    void recoveryIsForwardOnly(String pair) {
+        var s = pair.split("/");
+        RecoveryStatus from = RecoveryStatus.valueOf(s[0]), to = RecoveryStatus.valueOf(s[1]);
+        var a = in(ProviderStatus.UNKNOWN, WalletStatus.NOT_CREDITED, from);
+        if (FORBIDDEN_RECOVERY.contains(pair)) {
+            assertThatThrownBy(() -> a.setRecovery(to, T1)).isInstanceOf(IllegalStateException.class);
+            assertThat(a.getRecoveryStatus()).isEqualTo(from);
+        } else {
+            a.setRecovery(to, T1);
+            assertThat(a.getRecoveryStatus()).isEqualTo(to);
+        }
+    }
+
     @ParameterizedTest @EnumSource(RecoveryStatus.class)
     void escalateOnlyFromNoneOrReconciliationPending(RecoveryStatus from) {
         var a = in(ProviderStatus.UNKNOWN, WalletStatus.NOT_CREDITED, from);
         a.escalate(T1);
         boolean escalates = from == RecoveryStatus.NONE || from == RecoveryStatus.RECONCILIATION_PENDING;
         assertThat(a.getRecoveryStatus()).isEqualTo(escalates ? RecoveryStatus.ESCALATED : from);
+        assertThat(a.getUpdatedAt()).isEqualTo(escalates ? T1 : T0);
     }
+
+    // ------------------------------------------------------------------ initiation outcomes
 
     @Test void providerReferenceIsBoundOnce() {
         var a = fresh();
@@ -126,32 +195,63 @@ class PaymentAttemptTest {
 
     @Test void acceptedSchedulesConfirmationCheckWhileUnresolved() {
         var a = fresh();
-        a.accepted("SIM-AAAA1111", T0, T1);
+        assertThat(a.accepted("SIM-AAAA1111", T0, T1)).isEqualTo(TransitionResult.APPLIED);
+        assertThat(a.getInitiationOutcome()).isEqualTo(InitiationOutcome.ACCEPTED);
         assertThat(a.getInitiatedAt()).isEqualTo(T0);
         assertThat(a.getNextCheckAt()).isEqualTo(T1);
+    }
+
+    /** A different reference is contradictory provider evidence: escalate, keep the tx alive, never rebind. */
+    @Test void acceptedWithDifferentReferenceEscalatesInsteadOfThrowing() {
+        var a = fresh();
+        a.accepted("SIM-AAAA1111", T0, T1);
+        assertThat(a.accepted("SIM-BBBB2222", T2, T2)).isEqualTo(TransitionResult.CONFLICT);
+        assertThat(a.getProviderReference()).isEqualTo("SIM-AAAA1111");
+        assertThat(a.getRecoveryStatus()).isEqualTo(RecoveryStatus.ESCALATED);
+        assertThat(a.getUpdatedAt()).isEqualTo(T2);
+    }
+
+    @Test void rejectedFailsTheAttempt() {
+        var a = fresh();
+        assertThat(a.rejected(T0)).isEqualTo(TransitionResult.APPLIED);
+        assertThat(a.getProviderStatus()).isEqualTo(ProviderStatus.FAILED);
+        assertThat(a.getInitiationOutcome()).isEqualTo(InitiationOutcome.REJECTED);
+        assertThat(a.getProviderVerifiedAt()).isEqualTo(T0);
+    }
+
+    /** A late "rejected" for a payment the provider already confirmed contradicts verified evidence: escalate. */
+    @Test void rejectedAfterSuccessEscalatesAndKeepsEvidence() {
+        var a = fresh();
+        a.accepted("SIM-AAAA1111", T0, T1);
+        a.applyProviderStatus(ProviderStatus.SUCCEEDED, T1);
+        assertThat(a.rejected(T2)).isEqualTo(TransitionResult.CONFLICT);
+        assertThat(a.getProviderStatus()).isEqualTo(ProviderStatus.SUCCEEDED);
+        assertThat(a.getInitiationOutcome()).isEqualTo(InitiationOutcome.ACCEPTED);
+        assertThat(a.getRecoveryStatus()).isEqualTo(RecoveryStatus.ESCALATED);
+        assertThat(a.getUpdatedAt()).isEqualTo(T2);
     }
 
     @Test void indeterminateMovesToUnknownAndPendingReconciliation() {
         var a = fresh();
         a.indeterminate(T0, T1);
         assertThat(a.getProviderStatus()).isEqualTo(ProviderStatus.UNKNOWN);
+        assertThat(a.getInitiationOutcome()).isEqualTo(InitiationOutcome.INDETERMINATE);
         assertThat(a.getRecoveryStatus()).isEqualTo(RecoveryStatus.RECONCILIATION_PENDING);
         assertThat(a.getNextCheckAt()).isEqualTo(T1);
     }
 
-    /** A timeout answer processed after the webhook already verified the payment must not reopen it. */
+    /** A timeout answer processed after the webhook already verified the payment must not reopen or rewrite it. */
     @Test void lateIndeterminateNeverReopensVerifiedOrEscalatedAttempt() {
-        var a = in(ProviderStatus.SUCCEEDED, WalletStatus.CREDITED, RecoveryStatus.ESCALATED);
-        a.indeterminate(T1, T1.plusSeconds(30));
+        var a = fresh();
+        a.accepted("SIM-AAAA1111", T0, T1);
+        a.applyProviderStatus(ProviderStatus.SUCCEEDED, T0);
+        a.markWalletCredited(T0);
+        a.escalate(T0);
+        a.indeterminate(T1, T2);
         assertThat(a.getProviderStatus()).isEqualTo(ProviderStatus.SUCCEEDED);
+        assertThat(a.getInitiationOutcome()).isEqualTo(InitiationOutcome.ACCEPTED);
         assertThat(a.getRecoveryStatus()).isEqualTo(RecoveryStatus.ESCALATED);
         assertThat(a.getNextCheckAt()).isNull();
-    }
-
-    @Test void rejectedFailsTheAttempt() {
-        var a = fresh();
-        a.rejected(T0);
-        assertThat(a.getProviderStatus()).isEqualTo(ProviderStatus.FAILED);
-        assertThat(a.getProviderVerifiedAt()).isEqualTo(T0);
+        assertThat(a.getUpdatedAt()).isEqualTo(T0);
     }
 }

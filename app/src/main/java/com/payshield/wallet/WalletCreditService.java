@@ -27,6 +27,8 @@ public class WalletCreditService {
     /**
      * Credits a provider-verified attempt exactly once. Lock order intent → attempt → wallet; the attempt row lock
      * serialises callers and uq(attempt_id, entry_type) is the final backstop. No network I/O happens in here.
+     * <p>Never call this inside an outer transaction: it must own its transaction so a fault rolls back only the credit
+     * (a joined outer transaction would be marked rollback-only) and so its row locks are the first loads of these rows.
      */
     @Transactional
     public Outcome creditVerifiedAttempt(UUID attemptId) {

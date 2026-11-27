@@ -30,7 +30,10 @@ public class TopupIntent {
     }
     /** Payable = OPEN and not expired. An intent with a FAILED attempt returns to OPEN (retry eligible). */
     public boolean isPayable(Instant now) { return status == IntentStatus.OPEN && now.isBefore(expiresAt); }
-    public void markPaying(Instant now) { status = IntentStatus.PAYING; updatedAt = now; }
+    public void markPaying(Instant now) {
+        if (status != IntentStatus.OPEN) throw new IllegalStateException("intent is " + status + ", not OPEN");
+        status = IntentStatus.PAYING; updatedAt = now;
+    }
     public void reopen(Instant now) { if (status == IntentStatus.PAYING) { status = IntentStatus.OPEN; updatedAt = now; } }
     public void close(Instant now) { status = IntentStatus.CLOSED; updatedAt = now; }
     public void expire(Instant now) { if (status == IntentStatus.OPEN) { status = IntentStatus.EXPIRED; updatedAt = now; } }

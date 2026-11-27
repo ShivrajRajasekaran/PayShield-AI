@@ -16,6 +16,10 @@ public class PaymentLocks {
     private final TopupIntentRepository intents; private final PaymentAttemptRepository attempts;
     PaymentLocks(TopupIntentRepository intents, PaymentAttemptRepository attempts) { this.intents = intents; this.attempts = attempts; }
 
+    /**
+     * Must be the FIRST load of this intent/attempt in the transaction: if either entity is already managed, Hibernate
+     * returns that (possibly stale) instance instead of the row state read under the lock.
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     public LockedAttempt lockAttempt(UUID attemptId) {
         UUID intentId = attempts.findIntentIdById(attemptId).orElseThrow(PayShieldException::notFound);

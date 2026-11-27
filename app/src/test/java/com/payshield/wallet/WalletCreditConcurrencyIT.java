@@ -14,6 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -22,6 +23,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * is proven in SchemaConstraintsIT.walletEntryIsUniquePerAttemptAndType.
  */
 @IntegrationTest
+@Timeout(60)
 class WalletCreditConcurrencyIT {
     @Autowired WalletCreditService credit; @Autowired JdbcClient jdbc;
     Fixtures fx;
@@ -72,7 +74,7 @@ class WalletCreditConcurrencyIT {
     }
 
     /** Two attempts contend for the same wallet row; intent → attempt → wallet ordering means no deadlock, no lost update. */
-    @Test void differentAttemptsOnOneWalletBothCreditWithoutDeadlock() throws Exception {
+    @Test void concurrentCreditsOfTwoAttemptsOnOneWalletLoseNoUpdate() throws Exception {
         var a = fx.succeededUncredited(30_000);
         var b = fx.succeededUncredited(a.customerId(), a.walletId(), 20_000);
 
@@ -97,5 +99,21 @@ class WalletCreditConcurrencyIT {
         assertThat(fx.entries(a, "CREDIT")).isZero();
         assertThat(intentStatus(i)).isEqualTo("PAYING");
         assertThat(audits(a)).isZero();
+    }
+
+    /** The retry path after a failed credit: reconciliation re-runs the same exactly-once credit and resolves the case. */
+    @Test void creditsAnAttemptRecoveringFromCreditException() {
+        var g = fx.succeededUncredited(50_000);
+        jdbc.sql("""
+            update payment_attempts set wallet_status = 'CREDIT_EXCEPTION', recovery_status = 'RECONCILIATION_PENDING',
+                   next_check_at = now() + interval '1 minute' where id = ?""").param(g.attemptId()).update();
+
+        assertThat(credit.creditVerifiedAttempt(g.attemptId())).isEqualTo(Outcome.CREDITED);
+
+        var row = jdbc.sql("select wallet_status, recovery_status, next_check_at is null as cleared from payment_attempts where id = ?")
+            .param(g.attemptId()).query((rs, n) -> List.of(rs.getString(1), rs.getString(2), rs.getBoolean(3))).single();
+        assertThat(row).containsExactly("CREDITED", "NONE", true);
+        assertThat(fx.entries(g.attemptId(), "CREDIT")).isEqualTo(1);
+        assertThat(fx.balance(g.walletId())).isEqualTo(50_000);
     }
 }
