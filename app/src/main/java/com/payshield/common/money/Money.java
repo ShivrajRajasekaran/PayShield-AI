@@ -1,16 +1,27 @@
 package com.payshield.common.money;
 
 import java.math.BigDecimal;
+import java.util.Locale;
 import java.util.Objects;
 
 /** INR as long paise. java.text.DecimalFormat cannot do Indian grouping (it honours only one grouping size). */
 public final class Money {
     private Money() {}
 
+    /**
+     * Exact rupees to paise. Negatives are allowed; range/sign checks are the caller's job.
+     *
+     * @throws IllegalArgumentException if the amount has more than 2 decimal places or does not fit in a long
+     */
     public static long toPaise(BigDecimal rupees) {
         Objects.requireNonNull(rupees, "rupees");
         if (rupees.stripTrailingZeros().scale() > 2) throw new IllegalArgumentException("Amount has more than 2 decimal places");
-        return rupees.movePointRight(2).longValueExact();
+        try {
+            // scaleByPowerOfTen only adjusts the scale; movePointRight would materialise 1E+20000000 as a huge BigInteger.
+            return rupees.scaleByPowerOfTen(2).longValueExact();
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException("Amount out of range", e);
+        }
     }
 
     public static BigDecimal toRupees(long paise) { return BigDecimal.valueOf(paise, 2); }
@@ -18,7 +29,7 @@ public final class Money {
     public static String formatInr(long paise) {
         if (paise == Long.MIN_VALUE) throw new IllegalArgumentException("out of range");
         long abs = Math.abs(paise);
-        return (paise < 0 ? "-" : "") + "₹" + groupIndian(Long.toString(abs / 100)) + "." + "%02d".formatted(abs % 100);
+        return (paise < 0 ? "-" : "") + "₹" + groupIndian(Long.toString(abs / 100)) + "." + String.format(Locale.ROOT, "%02d", abs % 100);
     }
 
     static String groupIndian(String digits) {
