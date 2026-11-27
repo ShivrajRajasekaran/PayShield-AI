@@ -31,7 +31,7 @@ class DemoDataSeeder {
         };
     }
 
-    /** Messages name the variable, never the value. bcrypt silently ignores bytes beyond 72. */
+    /** Messages name the variable, never the value. BCryptPasswordEncoder rejects > 72 bytes; fail early with a clear message. */
     private static void requireUsable(String env, String password) {
         var problem = password.isBlank() ? "is not set"
             : password.equals("replace-me") ? "still holds the .env.example placeholder"

@@ -1,18 +1,15 @@
 package com.payshield.config;
 
+import com.payshield.common.error.ErrorCode;
+import com.payshield.common.error.Problems;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.net.URI;
 import java.util.LinkedHashMap;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.http.ProblemDetail;
-import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
-import org.springframework.http.server.ServletServerHttpResponse;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
@@ -32,8 +29,6 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
     static final String WEBHOOKS = "/api/v1/webhooks/*";
-    /** Default constructor registers Spring's ProblemDetail mixin (flattens `properties` such as `code`). */
-    private static final JacksonJsonHttpMessageConverter PROBLEM_JSON = new JacksonJsonHttpMessageConverter();
 
     @Bean
     SecurityFilterChain web(HttpSecurity http) throws Exception {
@@ -80,17 +75,8 @@ public class SecurityConfig {
     /** CSRF rejections (incl. an expired session's stale token) tell api.js to send the user to /login?expired. */
     private static void apiAccessDenied(HttpServletRequest request, HttpServletResponse response, AccessDeniedException ex)
             throws IOException {
-        var problem = ex instanceof CsrfException
-            ? problem("CSRF_INVALID", "Your session has expired. Sign in again to continue.")
-            : problem("FORBIDDEN", "You do not have access to this resource.");
-        response.setStatus(HttpStatus.FORBIDDEN.value());
-        PROBLEM_JSON.write(problem, MediaType.APPLICATION_PROBLEM_JSON, new ServletServerHttpResponse(response));
-    }
-
-    private static ProblemDetail problem(String code, String detail) {
-        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, detail);
-        problem.setType(URI.create("urn:payshield:problem:" + code));
-        problem.setProperty("code", code);
-        return problem;
+        Problems.write(response, ex instanceof CsrfException
+            ? Problems.of(ErrorCode.CSRF_INVALID, "Your session has expired. Sign in again to continue.")
+            : Problems.of(ErrorCode.FORBIDDEN, "You do not have access to this resource."));
     }
 }
