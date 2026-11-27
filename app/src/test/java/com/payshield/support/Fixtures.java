@@ -1,0 +1,66 @@
+package com.payshield.support;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/** Inserts rows directly so constraint/locking tests do not depend on services under test. */
+public final class Fixtures {
+    public record Graph(UUID customerId, UUID walletId, UUID intentId, UUID attemptId) {}
+
+    private final JdbcClient jdbc;
+
+    public Fixtures(JdbcClient jdbc) { this.jdbc = jdbc; }
+
+    public UUID customer(String role) {
+        var id = UUID.randomUUID();
+        jdbc.sql("insert into customers(id,email,password_hash,role) values (?,?,?,?)")
+            .params(id, id + "@payshield.test", "{noop}unused", role).update();
+        return id;
+    }
+
+    public UUID wallet(UUID customerId, long balancePaise) {
+        var id = UUID.randomUUID();
+        jdbc.sql("insert into wallets(id,customer_id,balance_paise) values (?,?,?)").params(id, customerId, balancePaise).update();
+        return id;
+    }
+
+    public UUID intent(UUID customerId, UUID walletId, long amountPaise, String status) {
+        var id = UUID.randomUUID();
+        jdbc.sql("""
+            insert into topup_intents(id,customer_id,wallet_id,amount_paise,currency,idempotency_key,request_hash,status,expires_at)
+            values (?,?,?,?,'INR',?,?,?,?)""")
+            .params(id, customerId, walletId, amountPaise, id.toString(), "0".repeat(64), status,
+                    Timestamp.from(Instant.now().plus(15, ChronoUnit.MINUTES))).update();
+        return id;
+    }
+
+    public UUID attempt(UUID intentId, UUID walletId, long amountPaise, String providerStatus, String walletStatus) {
+        var id = UUID.randomUUID();
+        jdbc.sql("""
+            insert into payment_attempts(id,intent_id,wallet_id,amount_paise,currency,provider,provider_reference,idempotency_key,
+                                         provider_status,wallet_status,recovery_status)
+            values (?,?,?,?,'INR','simupi',?,?,?,?,'NONE')""")
+            .params(id, intentId, walletId, amountPaise, "SIM-" + id.toString().substring(0, 8), "ps-" + id, providerStatus, walletStatus)
+            .update();
+        return id;
+    }
+
+    public Graph succeededUncredited(long amountPaise) {
+        var c = customer("CUSTOMER");
+        var w = wallet(c, 0);
+        var i = intent(c, w, amountPaise, "PAYING");
+        return new Graph(c, w, i, attempt(i, w, amountPaise, "SUCCEEDED", "NOT_CREDITED"));
+    }
+
+    public long balance(UUID walletId) {
+        return jdbc.sql("select balance_paise from wallets where id = ?").param(walletId).query(Long.class).single();
+    }
+
+    public int entries(UUID attemptId, String type) {
+        return jdbc.sql("select count(*) from wallet_entries where attempt_id = ? and entry_type = ?")
+            .params(attemptId, type).query(Integer.class).single();
+    }
+}

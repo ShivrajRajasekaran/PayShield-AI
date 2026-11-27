@@ -22,7 +22,7 @@
 | Build | Use only `.\mvnw.cmd` after Task 0.5. Maven may run on JDK 25; the toolchain forces compile, test and run onto JDK 21. |
 | Test types | `*Test` = unit (Surefire, no Docker). `*IT` = integration (Failsafe, Testcontainers PostgreSQL; Docker Desktop must be running). |
 | Run one unit test | `.\mvnw.cmd -pl app -am test '-Dtest=MoneyTest' '-Dsurefire.failIfNoSpecifiedTests=false'` |
-| Run one IT | `.\mvnw.cmd -pl app -am verify '-Dtest=NONE' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dit.test=SchemaConstraintsIT'` |
+| Run one IT | `.\mvnw.cmd -pl app -am verify '-Dtest=NONE' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dfailsafe.failIfNoSpecifiedTests=false' '-Dit.test=SchemaConstraintsIT'` |
 | Full gate | `.\mvnw.cmd clean verify` → `BUILD SUCCESS` |
 | ML CLI JVM | Run jars on JDK 21 explicitly: `$java21 = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot\bin\java.exe'` (define it in every new shell before `& $java21 -jar ...`) |
 | Money | `long` paise in domain and DB (`BIGINT`); `BigDecimal` only at API/UI edges via `Money`. Never use `double`/`float` for money, in Java or in JS. |
@@ -762,7 +762,7 @@ class PostgresSmokeIT {
 
 **Step 3: Run it**
 
-Run: `.\mvnw.cmd -pl app -am verify '-Dtest=NONE' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dit.test=PostgresSmokeIT'`
+Run: `.\mvnw.cmd -pl app -am verify '-Dtest=NONE' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dfailsafe.failIfNoSpecifiedTests=false' '-Dit.test=PostgresSmokeIT'`
 Expected now: FAIL if Docker is stopped (`Could not find a valid Docker environment`). Start Docker Desktop and rerun.
 Expected: PASS. If `org.testcontainers.postgresql.PostgreSQLContainer` does not resolve, use `org.testcontainers.containers.PostgreSQLContainer<?>` and note it in `docs/decisions.md`.
 
@@ -1112,169 +1112,22 @@ class SchemaConstraintsIT {
 }
 ```
 
-**Step 3: Run** — `.\mvnw.cmd -pl app -am verify '-Dtest=NONE' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dit.test=SchemaConstraintsIT'` → FAIL (`relation "customers" does not exist`).
+**Step 3: Run** — `.\mvnw.cmd -pl app -am verify '-Dtest=NONE' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dfailsafe.failIfNoSpecifiedTests=false' '-Dit.test=SchemaConstraintsIT'` → FAIL (`relation "customers" does not exist`).
 
 **Step 4: Write `V1__core_schema.sql`**
 
-```sql
--- PayShield core schema. Money = BIGINT paise. Time = TIMESTAMPTZ (UTC). Enums = VARCHAR + CHECK.
-CREATE TABLE customers (
-    id            UUID PRIMARY KEY,
-    email         VARCHAR(254) NOT NULL,
-    password_hash VARCHAR(100) NOT NULL,
-    role          VARCHAR(16)  NOT NULL CHECK (role IN ('CUSTOMER', 'ADMIN')),
-    created_at    TIMESTAMPTZ  NOT NULL DEFAULT now()
-);
-CREATE UNIQUE INDEX uq_customers_email ON customers (lower(email));
+The source of truth is the committed file `app/src/main/resources/db/migration/V1__core_schema.sql`. The SQL is not duplicated here, so plan and code cannot drift. Differences from the first draft of this plan, all guarded by `SchemaGuardsIT`:
+- `TEXT` + `CHECK` instead of `VARCHAR(n)`/`CHAR(n)`. The JDBC driver reports `CHAR(3)` as `Types.CHAR`, which fails Hibernate `ddl-auto: validate` for `String` fields.
+- Every FK column is the leading column of an index (adds `wallet_id`, `risk_assessment_id`, `reconciliation_cases.attempt_id` indexes).
+- Named `ck_*` constraints, format CHECKs (idempotency keys, SHA-256 hex, event ids, audit actor ids), `expires_at > created_at`, and `ck_payment_attempts_credit_requires_success` (no wallet credit state without provider `SUCCEEDED`).
+- `risk_assessments.score` is `INTEGER` with a `CHECK` of 0..100, and `NULL` when the level is `UNKNOWN`.
+- Append-only triggers also block `TRUNCATE`.
+- Index names: `ix_payment_attempts_due`, `ix_recon_cases_due`, `ix_topup_intents_open_expiry`, `uq_payment_attempts_one_live_per_intent`, `uq_recon_cases_one_open_per_attempt`.
 
-CREATE TABLE wallets (
-    id            UUID PRIMARY KEY,
-    customer_id   UUID        NOT NULL UNIQUE REFERENCES customers (id),
-    balance_paise BIGINT      NOT NULL DEFAULT 0 CHECK (balance_paise >= 0),
-    version       BIGINT      NOT NULL DEFAULT 0,
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+Also add `app/src/test/java/com/payshield/SchemaGuardsIT.java`. It checks: every expected table exists; there are no `timestamp without time zone`, `varchar` or `char` columns; every `*_paise` column is `bigint`; every FK is indexed; and, via `EXPLAIN` with `enable_seqscan = off`, the reconciliation claim, the due-attempt sweep and the intent-expiry sweep use their partial indexes.
 
-CREATE TABLE topup_intents (
-    id              UUID PRIMARY KEY,
-    customer_id     UUID        NOT NULL REFERENCES customers (id),
-    wallet_id       UUID        NOT NULL REFERENCES wallets (id),
-    amount_paise    BIGINT      NOT NULL CHECK (amount_paise > 0),
-    currency        CHAR(3)     NOT NULL CHECK (currency = 'INR'),
-    idempotency_key VARCHAR(64) NOT NULL,
-    request_hash    CHAR(64)    NOT NULL,
-    status          VARCHAR(16) NOT NULL CHECK (status IN ('OPEN', 'PAYING', 'CLOSED', 'EXPIRED')),
-    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    expires_at      TIMESTAMPTZ NOT NULL,
-    version         BIGINT      NOT NULL DEFAULT 0,
-    CONSTRAINT uq_topup_intents_customer_idem UNIQUE (customer_id, idempotency_key)
-);
-CREATE INDEX ix_topup_intents_customer_created ON topup_intents (customer_id, created_at DESC);
-CREATE INDEX ix_topup_intents_open_expiry ON topup_intents (expires_at) WHERE status = 'OPEN';
 
-CREATE TABLE risk_assessments (
-    id                 UUID PRIMARY KEY,
-    intent_id          UUID         NOT NULL REFERENCES topup_intents (id),
-    features_json      JSONB        NOT NULL,
-    score              SMALLINT     CHECK (score BETWEEN 0 AND 100),        -- NULL when UNKNOWN
-    level              VARCHAR(12)  NOT NULL CHECK (level IN ('LOW', 'MEDIUM', 'HIGH', 'UNKNOWN')),
-    hard_outage        BOOLEAN      NOT NULL,
-    reason_codes       VARCHAR(512) NOT NULL DEFAULT '',
-    model_version      VARCHAR(32)  NOT NULL,
-    telemetry_complete BOOLEAN      NOT NULL,
-    created_at         TIMESTAMPTZ  NOT NULL,
-    expires_at         TIMESTAMPTZ  NOT NULL,
-    acknowledged_at    TIMESTAMPTZ
-);
-CREATE INDEX ix_risk_assessments_intent ON risk_assessments (intent_id, created_at DESC);
-
-CREATE TABLE payment_attempts (
-    id                   UUID PRIMARY KEY,
-    intent_id            UUID        NOT NULL REFERENCES topup_intents (id),
-    wallet_id            UUID        NOT NULL REFERENCES wallets (id),
-    risk_assessment_id   UUID        REFERENCES risk_assessments (id),
-    amount_paise         BIGINT      NOT NULL CHECK (amount_paise > 0),
-    currency             CHAR(3)     NOT NULL CHECK (currency = 'INR'),
-    provider             VARCHAR(16) NOT NULL,
-    provider_reference   VARCHAR(64),
-    idempotency_key      VARCHAR(64) NOT NULL UNIQUE,
-    provider_status      VARCHAR(16) NOT NULL CHECK (provider_status IN ('NOT_STARTED','INITIATED','PENDING','UNKNOWN','SUCCEEDED','FAILED')),
-    wallet_status        VARCHAR(16) NOT NULL CHECK (wallet_status IN ('NOT_CREDITED','CREDITED','CREDIT_EXCEPTION','REVERSED')),
-    recovery_status      VARCHAR(24) NOT NULL CHECK (recovery_status IN ('NONE','RECONCILIATION_PENDING','REFUND_PENDING','REFUNDED','REVERSED','ESCALATED')),
-    initiation_outcome   VARCHAR(16) CHECK (initiation_outcome IN ('ACCEPTED','REJECTED','INDETERMINATE')),
-    created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
-    initiated_at         TIMESTAMPTZ,
-    provider_verified_at TIMESTAMPTZ,
-    updated_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
-    next_check_at        TIMESTAMPTZ,
-    version              BIGINT      NOT NULL DEFAULT 0
-);
-CREATE UNIQUE INDEX uq_attempts_provider_ref ON payment_attempts (provider, provider_reference) WHERE provider_reference IS NOT NULL;
--- At most ONE non-failed attempt per intent: one active unresolved attempt AND no second payment after success.
-CREATE UNIQUE INDEX uq_attempts_one_live_per_intent ON payment_attempts (intent_id) WHERE provider_status <> 'FAILED';
-CREATE INDEX ix_attempts_due ON payment_attempts (next_check_at) WHERE next_check_at IS NOT NULL;
-CREATE INDEX ix_attempts_intent ON payment_attempts (intent_id);
-CREATE INDEX ix_attempts_initiated ON payment_attempts (initiated_at);
-
-CREATE TABLE provider_events (
-    id                 UUID PRIMARY KEY,
-    provider           VARCHAR(16) NOT NULL,
-    event_id           VARCHAR(64) NOT NULL,
-    attempt_id         UUID        REFERENCES payment_attempts (id),
-    event_type         VARCHAR(32) NOT NULL,
-    occurred_at        TIMESTAMPTZ,
-    received_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
-    payload_hash       CHAR(64)    NOT NULL,
-    processing_status  VARCHAR(16) NOT NULL CHECK (processing_status IN ('RECEIVED','PROCESSED','IGNORED','QUARANTINED','FAILED')),
-    processing_note    VARCHAR(64),
-    CONSTRAINT uq_provider_events UNIQUE (provider, event_id)
-);
-CREATE INDEX ix_provider_events_attempt ON provider_events (attempt_id, received_at);
-
--- Deliveries that fail authentication. Kept OUT of provider_events so a forged event_id can never
--- pre-occupy (provider,event_id) and block the genuine event.
-CREATE TABLE webhook_rejections (
-    id           UUID PRIMARY KEY,
-    provider     VARCHAR(16) NOT NULL,
-    received_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    reason       VARCHAR(32) NOT NULL,
-    payload_hash CHAR(64)    NOT NULL
-);
-
-CREATE TABLE wallet_entries (
-    id                  UUID PRIMARY KEY,
-    wallet_id           UUID        NOT NULL REFERENCES wallets (id),
-    attempt_id          UUID        NOT NULL REFERENCES payment_attempts (id),
-    entry_type          VARCHAR(16) NOT NULL CHECK (entry_type IN ('CREDIT', 'REVERSAL')),
-    amount_paise        BIGINT      NOT NULL CHECK (amount_paise > 0),
-    balance_after_paise BIGINT      NOT NULL CHECK (balance_after_paise >= 0),
-    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT uq_wallet_entries_attempt_type UNIQUE (attempt_id, entry_type)
-);
-CREATE INDEX ix_wallet_entries_wallet_created ON wallet_entries (wallet_id, created_at DESC, id);
-
-CREATE TABLE reconciliation_cases (
-    id            UUID PRIMARY KEY,
-    attempt_id    UUID        NOT NULL REFERENCES payment_attempts (id),
-    reason        VARCHAR(32) NOT NULL,
-    status        VARCHAR(16) NOT NULL CHECK (status IN ('OPEN', 'ESCALATED', 'RESOLVED')),
-    retry_count   INT         NOT NULL DEFAULT 0,
-    next_check_at TIMESTAMPTZ NOT NULL,
-    lease_owner   VARCHAR(64),
-    lease_until   TIMESTAMPTZ,
-    last_error    VARCHAR(128),
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    resolved_at   TIMESTAMPTZ,
-    version       BIGINT      NOT NULL DEFAULT 0
-);
-CREATE UNIQUE INDEX uq_recon_one_open_per_attempt ON reconciliation_cases (attempt_id) WHERE status <> 'RESOLVED';
-CREATE INDEX ix_recon_due ON reconciliation_cases (next_check_at) WHERE status <> 'RESOLVED';
-
-CREATE TABLE audit_events (
-    id             BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    entity_type    VARCHAR(32) NOT NULL,
-    entity_id      UUID        NOT NULL,
-    actor          VARCHAR(64) NOT NULL,    -- 'customer:<uuid>' | 'admin:<uuid>' | 'system' | 'provider:simupi' (never an email)
-    action         VARCHAR(48) NOT NULL,
-    occurred_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
-    correlation_id VARCHAR(64),
-    details_json   JSONB       NOT NULL DEFAULT '{}'
-);
-CREATE INDEX ix_audit_entity ON audit_events (entity_type, entity_id, id);
-
-CREATE FUNCTION forbid_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-    RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
-END $$;
-CREATE TRIGGER trg_audit_events_append_only BEFORE UPDATE OR DELETE ON audit_events
-    FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
-CREATE TRIGGER trg_wallet_entries_append_only BEFORE UPDATE OR DELETE ON wallet_entries
-    FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
-```
-
-**Step 5: Run** → PASS (6 tests). Also `.\mvnw.cmd -pl app -am verify '-Dtest=NONE' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dit.test=PostgresSmokeIT'` still PASS.
+**Step 5: Run** `'-Dit.test=SchemaConstraintsIT,SchemaGuardsIT'` → PASS (20 tests). Also `.\mvnw.cmd -pl app -am verify '-Dtest=NONE' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dfailsafe.failIfNoSpecifiedTests=false' '-Dit.test=PostgresSmokeIT'` still PASS.
 
 **Step 6: Commit** — `git add app/src && git commit -m "feat(db): V1 schema with double-credit, dedupe, one-live-attempt and append-only guards"`
 
@@ -2039,7 +1892,7 @@ class PlaceholderControllers {
 }
 ```
 
-**Step 6: Run** — `.\mvnw.cmd -pl app -am verify '-Dtest=NONE' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dit.test=SecurityIT'` → PASS (7). (`/api/v1/wallet` returns 403 for admin even before the controller exists, because authorization runs first.)
+**Step 6: Run** — `.\mvnw.cmd -pl app -am verify '-Dtest=NONE' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dfailsafe.failIfNoSpecifiedTests=false' '-Dit.test=SecurityIT'` → PASS (7). (`/api/v1/wallet` returns 403 for admin even before the controller exists, because authorization runs first.)
 
 **Step 7: Commit** — `git add app/src && git commit -m "feat(identity): form login, role-based access, CSP, demo seeding from env"`
 
@@ -8822,7 +8675,7 @@ Apply `api-documenter`.
 - Create: `app/src/main/java/com/payshield/config/OpenApiConfig.java` (title, version, description of `Idempotency-Key`, ProblemDetail error model, and the webhook signature scheme `PayShield-Signature: t=..,v1=..`. **No secrets, no example secret values.**)
 - Test: `app/src/test/java/com/payshield/OpenApiIT.java`
 
-**Step 1: Compatibility check first** — `.\mvnw.cmd -pl app -am verify '-Dtest=NONE' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dit.test=PostgresSmokeIT'` with the dependency added. If the context fails to start, pick the springdoc release whose docs list Spring Boot 4.1 support, update `springdoc.version`, and record it in D1.
+**Step 1: Compatibility check first** — `.\mvnw.cmd -pl app -am verify '-Dtest=NONE' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dfailsafe.failIfNoSpecifiedTests=false' '-Dit.test=PostgresSmokeIT'` with the dependency added. If the context fails to start, pick the springdoc release whose docs list Spring Boot 4.1 support, update `springdoc.version`, and record it in D1.
 
 **Step 2: IT**
 - ADMIN `GET /v3/api-docs` → 200 and contains `/api/v1/topups/{id}/pay`, `/api/v1/webhooks/{provider}` and `Idempotency-Key`;
