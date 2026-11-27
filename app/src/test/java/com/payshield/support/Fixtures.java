@@ -50,9 +50,13 @@ public final class Fixtures {
 
     public Graph succeededUncredited(long amountPaise) {
         var c = customer("CUSTOMER");
-        var w = wallet(c, 0);
-        var i = intent(c, w, amountPaise, "PAYING");
-        return new Graph(c, w, i, attempt(i, w, amountPaise, "SUCCEEDED", "NOT_CREDITED"));
+        return succeededUncredited(c, wallet(c, 0), amountPaise);
+    }
+
+    /** Another verified-but-uncredited top-up on an existing wallet. */
+    public Graph succeededUncredited(UUID customerId, UUID walletId, long amountPaise) {
+        var i = intent(customerId, walletId, amountPaise, "PAYING");
+        return new Graph(customerId, walletId, i, attempt(i, walletId, amountPaise, "SUCCEEDED", "NOT_CREDITED"));
     }
 
     public long balance(UUID walletId) {

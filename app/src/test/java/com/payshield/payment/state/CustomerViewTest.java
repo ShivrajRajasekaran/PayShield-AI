@@ -36,7 +36,7 @@ class CustomerViewTest {
 
     /** Words that claim money moved, unless explicitly negated ("not yet confirmed"). */
     private static final Pattern OUTCOME_CLAIM =
-            Pattern.compile("(?<!not yet )\\b(credited|confirmed|returned|refunded|received|paid)\\b");
+            Pattern.compile("(?<!not yet )\\b(credited|confirmed|returned|refunded|received|paid|success\\w*|reversed)\\b");
 
     @ParameterizedTest(name = "{0}/{1}/{2} -> {3}")
     @CsvSource({
