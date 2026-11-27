@@ -2,7 +2,7 @@ package com.payshield.payment.state;
 
 /** Customer-facing status; copy is from spec §10 and is the ONLY wording the UI may use for these states. */
 public enum CustomerView {
-    AWAITING_PAYMENT("Ready to pay", "Ready to pay", "neutral", "bi-wallet2"),
+    AWAITING_PAYMENT("Ready to pay", "Check payment health, then pay to add money.", "neutral", "bi-wallet2"),
     VERIFYING("Verifying", "Payment status is being verified. Do not retry this top-up yet.", "pending", "bi-hourglass-split"),
     PENDING("Pending", "Payment confirmation pending.", "pending", "bi-hourglass-split"),
     PAID_CREDIT_PENDING("Paid · crediting", "Payment confirmed; wallet credit is being resolved.", "pending", "bi-arrow-repeat"),
@@ -34,11 +34,20 @@ public enum CustomerView {
             case REFUNDED -> REFUNDED;
             case REVERSED -> REVERSED;
             case REFUND_PENDING -> REFUND_PENDING;
+            // Deliberate: the common escalation is an aged UNKNOWN that was later verified and credited, so a verified
+            // credit shows COMPLETED. Known limitation: these three facts cannot express a contradicted success (provider
+            // FAILED after credit, reversal exceeding balance); Week-3 reconciliation must carry an escalation reason so
+            // disputed cases render UNDER_REVIEW.
             case ESCALATED -> p == ProviderStatus.SUCCEEDED && w == WalletStatus.CREDITED ? COMPLETED : UNDER_REVIEW;
             case NONE, RECONCILIATION_PENDING -> switch (p) {
                 case NOT_STARTED, INITIATED, UNKNOWN -> VERIFYING;
                 case PENDING -> PENDING;
-                case SUCCEEDED -> w == WalletStatus.CREDITED ? COMPLETED : PAID_CREDIT_PENDING;
+                case SUCCEEDED -> switch (w) {
+                    case CREDITED -> COMPLETED;
+                    case NOT_CREDITED, CREDIT_EXCEPTION -> PAID_CREDIT_PENDING;
+                    // A reversed credit without a recovery outcome would leave "credit is being resolved" up forever.
+                    case REVERSED -> UNDER_REVIEW;
+                };
                 case FAILED -> FAILED;
             };
         };

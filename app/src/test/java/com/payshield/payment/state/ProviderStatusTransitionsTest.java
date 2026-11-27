@@ -14,7 +14,9 @@ class ProviderStatusTransitionsTest {
         "PENDING, UNKNOWN, REJECTED_REGRESSION", "SUCCEEDED, PENDING, REJECTED_REGRESSION",
         "SUCCEEDED, UNKNOWN, REJECTED_REGRESSION", "FAILED, PENDING, REJECTED_REGRESSION",
         "SUCCEEDED, FAILED, CONFLICT", "FAILED, SUCCEEDED, CONFLICT",
-        "SUCCEEDED, SUCCEEDED, NO_OP", "PENDING, PENDING, NO_OP", "PENDING, NOT_STARTED, REJECTED_REGRESSION"
+        "SUCCEEDED, SUCCEEDED, NO_OP", "PENDING, PENDING, NO_OP", "PENDING, NOT_STARTED, REJECTED_REGRESSION",
+        "UNKNOWN, INITIATED, REJECTED_REGRESSION", "INITIATED, UNKNOWN, APPLIED",
+        "NOT_STARTED, SUCCEEDED, APPLIED" // webhook lands before the initiation response
     })
     void evaluatesMonotonically(ProviderStatus from, ProviderStatus to, TransitionResult expected) {
         assertThat(ProviderStatusTransitions.evaluate(from, to)).isEqualTo(expected);
