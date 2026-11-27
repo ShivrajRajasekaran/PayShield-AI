@@ -4,7 +4,10 @@
 @font-face { font-family: "JetBrains Mono"; src: url("/fonts/JetBrainsMono-Medium.woff2") format("woff2"); font-weight: 500; font-display: swap; }
 
 :root {
-  --ps-primary: #4338CA; --ps-primary-hover: #3730A3; --ps-primary-tint: #EEF2FF; --ps-primary-rgb: 67, 56, 202;
+  --ps-primary: #4338CA; --ps-primary-hover: #3730A3; --ps-primary-tint: #EEF2FF;
+  --ps-primary-rgb: 67, 56, 202; --ps-primary-hover-rgb: 55, 48, 163;
+  /* Use muted text ONLY on surface/canvas (4.76 / 4.55). It fails AA on unknown-bg 4.34, primary-tint 4.26,
+     danger-bg 4.35 and pending-bg 4.46; use --ps-ink-secondary on tinted backgrounds. */
   --ps-ink: #0F172A; --ps-ink-secondary: #475569; --ps-ink-muted: #64748B;
   --ps-surface: #FFFFFF; --ps-canvas: #F8FAFC;
   --ps-divider: #E2E8F0;          /* decorative only */

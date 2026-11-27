@@ -35,8 +35,9 @@
     <nav id="admin-nav" class="ps-admin-nav offcanvas-lg offcanvas-start" tabindex="-1" aria-label="Admin">
       <a th:href="@{/admin/reconciliation}" aria-current="page"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>Reconciliation</a>
     </nav>
-    <div id="main" class="ps-admin-content" th:insert="${main}"></div>
+    <div id="main" class="ps-admin-content" tabindex="-1" th:insert="${main}"></div>
   </div>
-  <div th:unless="${shell == 'admin'}" id="main" th:insert="${main}"></div>
+  <div th:unless="${shell == 'admin'}" id="main" tabindex="-1" th:insert="${main}"></div>
+  <div id="ps-live" class="visually-hidden" role="status" aria-live="polite"></div>
 </body>
 </html>

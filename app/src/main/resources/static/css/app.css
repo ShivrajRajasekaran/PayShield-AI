@@ -10,8 +10,10 @@
   --bs-border-radius: var(--ps-radius-input);
   --bs-primary: var(--ps-primary);
   --bs-primary-rgb: var(--ps-primary-rgb);
+  --bs-link-color: var(--ps-primary);
   --bs-link-color-rgb: var(--ps-primary-rgb);
-  --bs-link-hover-color-rgb: 55, 48, 163;
+  --bs-link-hover-color: var(--ps-primary-hover);
+  --bs-link-hover-color-rgb: var(--ps-primary-hover-rgb);
   --bs-focus-ring-color: rgb(67 56 202 / .35);
 }
 body { background: var(--ps-canvas); -webkit-font-smoothing: antialiased; }
@@ -24,6 +26,8 @@ h1 { font-size: var(--ps-text-xl); } h2 { font-size: var(--ps-text-lg); } h3 { f
    and box-shadow vanishes in forced-colors mode. Bootstrap's .btn:focus-visible sets outline:0, hence the repeat. */
 :focus-visible, .btn:focus-visible { outline: 2px solid var(--ps-primary); outline-offset: 2px; }
 .btn:focus-visible { box-shadow: none; }
+/* Programmatic focus targets (skip-link #main, the offcanvas drawer itself) are not controls: no ring. */
+#main:focus, .offcanvas-lg:focus-visible { outline: 0; }
 
 /* inline-flex keeps labels vertically centred once min-height exceeds Bootstrap's natural height (incl. <a class="btn">). */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--ps-space-2);
@@ -46,6 +50,8 @@ h1 { font-size: var(--ps-text-xl); } h2 { font-size: var(--ps-text-lg); } h3 { f
 .input-group-text { background: var(--ps-canvas); border-color: var(--ps-border-input); color: var(--ps-ink-secondary); }
 .form-check-input { border-color: var(--ps-border-input); width: 1.25em; height: 1.25em; }
 .form-check-input:checked { background-color: var(--ps-primary); border-color: var(--ps-primary); }
+/* A checked box's border is already primary, so the ring alone (~1.9:1) is too weak a keyboard cue. */
+.form-check-input:focus-visible { outline: 2px solid var(--ps-primary); outline-offset: 2px; }
 
 /* ---------- Shells ---------- */
 .ps-skip-link { position: absolute; left: -9999px; }
@@ -139,7 +145,7 @@ h1 { font-size: var(--ps-text-xl); } h2 { font-size: var(--ps-text-lg); } h3 { f
   border-radius: 50%; background: var(--ps-surface); border: 2px solid var(--ps-primary); }
 .ps-timeline time { display: block; font-size: var(--ps-text-xs); color: var(--ps-ink-muted); }
 .ps-table { --bs-table-bg: var(--ps-surface); font-size: var(--ps-text-sm); }
-.ps-table thead th { position: sticky; top: 0; background: var(--ps-canvas); color: var(--ps-ink-secondary); font-weight: 600;
+.ps-table thead th { background: var(--ps-canvas); color: var(--ps-ink-secondary); font-weight: 600;
   font-size: var(--ps-text-xs); text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--ps-divider); }
 .ps-table td { vertical-align: middle; }
 

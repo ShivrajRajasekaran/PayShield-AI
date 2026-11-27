@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletContext;
+import org.springframework.util.StringUtils;
 import org.thymeleaf.context.WebContext;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
@@ -43,7 +44,10 @@ class LayoutFragmentsRenderTest {
         vars.put("shell", shell);
         vars.put("view", View.CREDITED);
         if (currentUser != null) vars.put("currentUser", currentUser);
-        return ENGINE.process("test-layout", new WebContext(exchange, Locale.UK, vars));
+        var html = ENGINE.process("test-layout", new WebContext(exchange, Locale.UK, vars));
+        assertThat(StringUtils.countOccurrencesOf(html, "id=\"main\"")).as("single skip-link target").isOne();
+        assertThat(html).contains("<div id=\"ps-live\" class=\"visually-hidden\" role=\"status\" aria-live=\"polite\"></div>");
+        return html;
     }
 
     @Test
