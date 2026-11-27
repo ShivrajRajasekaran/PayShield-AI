@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<!--/* Temporary admin landing page; DELETE with PlaceholderControllers in Task 3.9. */-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page(title='Reconciliation', main=~{::main}, shell='admin')}">
+<body>
+<main class="ps-stack">
+  <h1 class="mb-0">Reconciliation</h1>
+  <section class="ps-card">
+    <div th:replace="~{fragments/components :: empty('bi-arrow-repeat', 'The reconciliation console is not available yet.')}"></div>
+  </section>
+</main>
+</body>
+</html>

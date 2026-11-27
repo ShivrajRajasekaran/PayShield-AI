@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page(title='Sign in', main=~{::main}, shell='customer')}">
+<body>
+<main class="ps-stack ps-auth">
+  <section class="ps-card ps-stack" aria-labelledby="signin-title">
+    <header>
+      <span class="ps-auth-mark" aria-hidden="true"><i class="bi bi-shield-lock"></i></span>
+      <h1 id="signin-title" class="mt-3 mb-1">Sign in</h1>
+      <p class="text-secondary mb-0">Top up your food app wallet with a simulated UPI payment.</p>
+    </header>
+    <div th:if="${param.error}" id="signin-error" class="ps-banner ps-banner--danger" role="alert">
+      <i class="bi bi-exclamation-octagon" aria-hidden="true"></i><p>Email or password is incorrect.</p></div>
+    <div th:if="${param.logout}" class="ps-banner ps-banner--pending" role="status">
+      <i class="bi bi-info-circle" aria-hidden="true"></i><p>You have signed out.</p></div>
+    <div th:if="${param.expired}" class="ps-banner ps-banner--pending" role="status">
+      <i class="bi bi-clock-history" aria-hidden="true"></i><p>Your session ended. Please sign in again.</p></div>
+    <!--/* Thymeleaf forbids request parameters inside th:attr, so the flag is resolved once here. */-->
+    <form th:action="@{/login}" method="post" class="ps-stack" th:with="failed=${param.error != null}">
+      <div>
+        <label for="username" class="form-label">Email</label>
+        <input id="username" name="username" type="email" class="form-control" autocomplete="username"
+               autocapitalize="none" spellcheck="false" required autofocus
+               th:attr="aria-invalid=${failed ? 'true' : null}, aria-describedby=${failed ? 'signin-error' : null}">
+      </div>
+      <div>
+        <label for="password" class="form-label">Password</label>
+        <input id="password" name="password" type="password" class="form-control" autocomplete="current-password" required
+               th:attr="aria-invalid=${failed ? 'true' : null}">
+      </div>
+      <button class="btn btn-primary w-100" type="submit"><i class="bi bi-lock" aria-hidden="true"></i>Sign in</button>
+    </form>
+  </section>
+  <p class="ps-auth-note"><i class="bi bi-info-circle" aria-hidden="true"></i>
+    <span>Demo environment. No real money, bank, PIN or OTP data is used.</span></p>
+</main>
+</body>
+</html>

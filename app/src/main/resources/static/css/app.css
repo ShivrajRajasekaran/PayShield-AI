@@ -149,6 +149,15 @@ h1 { font-size: var(--ps-text-xl); } h2 { font-size: var(--ps-text-lg); } h3 { f
   font-size: var(--ps-text-xs); text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--ps-divider); }
 .ps-table td { vertical-align: middle; }
 
+/* ---------- Sign-in ---------- */
+.shell-customer .ps-auth { padding-top: var(--ps-space-8); }
+@media (min-width: 576px) { .shell-customer .ps-auth { padding-top: var(--ps-space-12); } }
+/* Primary on primary-tint 7.07:1; note text ink-secondary on canvas 7.24:1. */
+.ps-auth-mark { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px;
+  border-radius: var(--ps-radius-card); background: var(--ps-primary-tint); color: var(--ps-primary); font-size: 1.5rem; }
+.ps-auth-note { display: flex; justify-content: center; gap: var(--ps-space-2); margin: 0;
+  font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); text-align: left; }
+
 /* ---------- Feedback states ---------- */
 .ps-empty { text-align: center; color: var(--ps-ink-secondary); padding: var(--ps-space-8) var(--ps-space-4); }
 .ps-empty .bi { display: block; font-size: 2rem; color: var(--ps-ink-muted); margin-bottom: var(--ps-space-2); }
