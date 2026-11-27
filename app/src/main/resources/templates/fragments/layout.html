@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<!--/* Usage: <html th:replace="~{fragments/layout :: page('Wallet', ~{::main}, 'customer')}">  shell = customer | admin.
+       The caller's <main> is inserted into the #main wrapper, so the skip link works without callers adding an id. */-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:fragment="page(title, main, shell)">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="_csrf" th:if="${_csrf}" th:content="${_csrf.token}">
+  <meta name="_csrf_header" th:if="${_csrf}" th:content="${_csrf.headerName}">
+  <title th:text="${title} + ' · PayShield'">PayShield</title>
+  <link rel="icon" th:href="@{/img/favicon.svg}" type="image/svg+xml">
+  <link rel="preload" th:href="@{/fonts/InterVariable.woff2}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" th:href="@{/webjars/bootstrap/css/bootstrap.min.css}">
+  <link rel="stylesheet" th:href="@{/webjars/bootstrap-icons/font/bootstrap-icons.min.css}">
+  <link rel="stylesheet" th:href="@{/css/tokens.css}">
+  <link rel="stylesheet" th:href="@{/css/app.css}">
+  <script defer th:src="@{/webjars/bootstrap/js/bootstrap.bundle.min.js}"></script>
+  <script type="module" th:src="@{/js/app.js}"></script>
+</head>
+<body th:class="'shell-' + ${shell}">
+  <a class="ps-skip-link" href="#main">Skip to content</a>
+  <header class="ps-topbar">
+    <div class="ps-topbar-inner">
+      <button th:if="${shell == 'admin'}" class="btn btn-sm btn-outline-secondary ps-admin-nav-toggle" type="button"
+              data-bs-toggle="offcanvas" data-bs-target="#admin-nav" aria-controls="admin-nav" aria-label="Open navigation">
+        <i class="bi bi-list" aria-hidden="true"></i></button>
+      <a class="ps-brand" th:href="@{/}"><i class="bi bi-shield-check" aria-hidden="true"></i><span>PayShield</span></a>
+      <form th:if="${currentUser != null}" th:action="@{/logout}" method="post" class="d-flex align-items-center gap-2">
+        <span class="ps-pill ps-pill--neutral" th:text="${currentUser.roleLabel()}">Customer</span>
+        <button class="btn btn-sm btn-outline-secondary" type="submit">Sign out</button>
+      </form>
+    </div>
+  </header>
+  <div th:if="${shell == 'admin'}" class="ps-admin-grid">
+    <nav id="admin-nav" class="ps-admin-nav offcanvas-lg offcanvas-start" tabindex="-1" aria-label="Admin">
+      <a th:href="@{/admin/reconciliation}" aria-current="page"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>Reconciliation</a>
+    </nav>
+    <div id="main" class="ps-admin-content" th:insert="${main}"></div>
+  </div>
+  <div th:unless="${shell == 'admin'}" id="main" th:insert="${main}"></div>
+</body>
+</html>

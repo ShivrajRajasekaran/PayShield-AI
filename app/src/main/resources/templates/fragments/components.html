@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Customer-facing status pill. `view` is a CustomerView (Task 1.6). -->
+<span th:fragment="statusPill(view)" class="ps-pill" th:classappend="'ps-pill--' + ${view.tone}" data-testid="status-pill">
+  <i class="bi" th:classappend="${view.icon}" aria-hidden="true"></i><span th:text="${view.label}">Status</span>
+</span>
+
+<!-- Provider reference with copy button (copy handled by app.js via data-copy). -->
+<span th:fragment="ref(value)" class="d-inline-flex align-items-center">
+  <span class="ps-ref" th:text="${value}">SIM-REF</span>
+  <button type="button" class="ps-copy" th:attr="data-copy=${value}" aria-label="Copy reference"><i class="bi bi-copy" aria-hidden="true"></i></button>
+</span>
+
+<!-- Empty state -->
+<div th:fragment="empty(icon, text)" class="ps-empty">
+  <i class="bi" th:classappend="${icon}" aria-hidden="true"></i><p class="mb-0" th:text="${text}">Nothing here yet.</p>
+</div>
+</body>
+</html>

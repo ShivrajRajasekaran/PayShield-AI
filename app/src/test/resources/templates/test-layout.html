@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{fragments/layout :: page('Smoke', ~{::main}, ${shell})}">
+<body>
+<main>
+  <h1>Smoke</h1>
+  <span th:replace="~{fragments/components :: statusPill(${view})}"></span>
+  <span th:replace="~{fragments/components :: ref('SIM-123')}"></span>
+  <div th:replace="~{fragments/components :: empty('bi-inbox', 'Nothing yet')}"></div>
+</main>
+</body>
+</html>

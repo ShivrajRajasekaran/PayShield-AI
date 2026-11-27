@@ -1,0 +1,35 @@
+/* PayShield "Ledger Indigo" tokens. Contrast verified 2026-11-27 (see docs/decisions.md D5). */
+@font-face { font-family: "Inter"; src: url("/fonts/InterVariable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("/fonts/JetBrainsMono-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("/fonts/JetBrainsMono-Medium.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+
+:root {
+  --ps-primary: #4338CA; --ps-primary-hover: #3730A3; --ps-primary-tint: #EEF2FF; --ps-primary-rgb: 67, 56, 202;
+  --ps-ink: #0F172A; --ps-ink-secondary: #475569; --ps-ink-muted: #64748B;
+  --ps-surface: #FFFFFF; --ps-canvas: #F8FAFC;
+  --ps-divider: #E2E8F0;          /* decorative only */
+  --ps-border-input: #7C8AA0;     /* form controls: 3.5:1 non-text contrast */
+  --ps-focus-ring: 0 0 0 3px rgb(67 56 202 / .35);
+
+  --ps-success: #047857; --ps-success-bg: #ECFDF5;
+  --ps-warning: #B45309; --ps-warning-bg: #FFFBEB;
+  --ps-danger:  #B91C1C; --ps-danger-bg:  #FEF2F2;
+  --ps-pending: #0369A1; --ps-pending-bg: #F0F9FF;
+  --ps-unknown: #475569; --ps-unknown-bg: #F1F5F9;
+
+  --ps-font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ps-font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  --ps-text-xs: 12px; --ps-text-sm: 14px; --ps-text-md: 16px; --ps-text-lg: 20px; --ps-text-xl: 24px; --ps-text-2xl: 32px;
+  --ps-leading: 1.5;
+
+  --ps-space-1: 4px; --ps-space-2: 8px; --ps-space-3: 12px; --ps-space-4: 16px;
+  --ps-space-6: 24px; --ps-space-8: 32px; --ps-space-12: 48px;
+
+  --ps-radius-input: 8px; --ps-radius-card: 12px; --ps-radius-pill: 999px;
+  --ps-shadow-sm: 0 1px 2px rgb(15 23 42 / .06), 0 1px 3px rgb(15 23 42 / .08);
+  --ps-duration: 150ms; --ps-ease: cubic-bezier(.2, 0, 0, 1);
+
+  --ps-customer-col: 480px; --ps-admin-sidebar: 240px; --ps-admin-container: 1200px;
+  --ps-touch: 44px;
+}
+@media (prefers-reduced-motion: reduce) { :root { --ps-duration: 0ms; } }
