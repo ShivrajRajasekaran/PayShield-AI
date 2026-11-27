@@ -138,6 +138,8 @@ payshield:
 | `ACKNOWLEDGEMENT_REQUIRED` | 409 | HIGH/UNKNOWN without `acknowledgeRisk=true` |
 | `HARD_OUTAGE` | 409 | Assessment flagged hard outage |
 | `RECHECK_TOO_SOON` / `STATUS_CHECK_TOO_SOON` | 429 | Cooldown (adds a `Retry-After` header) |
+| `CSRF_INVALID` | 403 | `/api/**` request with missing/invalid/expired CSRF token (e.g. session timed out). `api.js` redirects to `/login?expired` |
+| `FORBIDDEN` | 403 | Authenticated but not allowed (role) on `/api/**` |
 | `INTERNAL` | 500 | Anything unexpected (generic detail text only) |
 
 ---
@@ -4393,6 +4395,8 @@ class TopupPageController {
 ```
 
 **Step 6: Write page scripts**
+
+> `static/js/ui.js` already exists (Task 1.3 review fix) and exports `announce(text)`, which `app.js` imports. **Extend it with the helpers below; never overwrite or drop `announce`.**
 
 ```js
 // static/js/ui.js — small shared UI helpers
