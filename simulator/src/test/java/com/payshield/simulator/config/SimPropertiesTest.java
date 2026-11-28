@@ -27,7 +27,7 @@ class SimPropertiesTest {
     static final String KEY = "k".repeat(32), SECRET = "s".repeat(32);
 
     static SimProperties props(String apiKey, String secret) {
-        return new SimProperties(apiKey, null, URI.create("http://localhost:8080/hook"), secret, 1, 1.0, Duration.ofSeconds(1), Duration.ofSeconds(3));
+        return new SimProperties(apiKey, null, URI.create("http://localhost:8080/hook"), secret, 1, 1.0, Duration.ofSeconds(1), Duration.ofSeconds(3), null, null, null, null);
     }
 
     @ParameterizedTest @NullSource @ValueSource(strings = {"", "short-api-key-31-characters-xxx"})
@@ -51,15 +51,30 @@ class SimPropertiesTest {
     }
 
     @Test void scalesDelays() {
-        var p = new SimProperties(KEY, null, URI.create("http://localhost/h"), SECRET, 1, 0.05, null, null);
+        var p = new SimProperties(KEY, null, URI.create("http://localhost/h"), SECRET, 1, 0.05, null, null, null, null, null, null);
         assertThat(p.scaled(Duration.ofSeconds(2))).isEqualTo(Duration.ofMillis(100));
         assertThat(p.callbackDelayMin()).isEqualTo(Duration.ofSeconds(1));
+    }
+
+    @Test void faultTimingsDefaultToTheD4Values() {
+        var p = props(KEY, SECRET);
+        assertThat(p.timeoutSleep()).as("must exceed the app's 3 s read timeout; never scaled").isEqualTo(Duration.ofSeconds(5));
+        assertThat(p.longPending()).isEqualTo(Duration.ofSeconds(90));
+        assertThat(p.recoveryDelay()).isEqualTo(Duration.ofSeconds(20));
+        assertThat(p.chaosHorizon()).isEqualTo(Duration.ofDays(7));
+    }
+
+    @Test void refusesNonPositiveFaultTimings() {
+        assertThatIllegalStateException().isThrownBy(() -> new SimProperties(KEY, null, URI.create("http://localhost/h"), SECRET, 1, 1, null, null,
+            Duration.ZERO, null, null, null)).withMessageContaining("sim.timeout-sleep");
+        assertThatIllegalStateException().isThrownBy(() -> new SimProperties(KEY, null, URI.create("http://localhost/h"), SECRET, 1, 1, null, null,
+            null, null, null, Duration.ofSeconds(-1))).withMessageContaining("sim.chaos-horizon");
     }
 
     @ParameterizedTest @ValueSource(doubles = {0, -1, Double.NaN, Double.POSITIVE_INFINITY})
     void refusesAnExplicitNonPositiveOrNonFiniteDelayScale(double scale) {
         assertThatIllegalStateException()
-            .isThrownBy(() -> new SimProperties(KEY, null, URI.create("http://localhost/h"), SECRET, 1, scale, null, null))
+            .isThrownBy(() -> new SimProperties(KEY, null, URI.create("http://localhost/h"), SECRET, 1, scale, null, null, null, null, null, null))
             .withMessageContaining("sim.delay-scale");
     }
 

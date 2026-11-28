@@ -14,6 +14,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Map;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -28,15 +29,30 @@ class PaymentsController {
     record PaymentResponse(String providerReference, String merchantReference, long amountPaise, String currency, String status, String recovery) {
         static PaymentResponse of(SimPayment p) { return new PaymentResponse(p.providerReference(), p.merchantReference(), p.amountPaise(), p.currency(), p.status().name(), p.recovery().name()); }
     }
-    private final SimPaymentStore store; private final ScenarioEngine engine;
-    PaymentsController(SimPaymentStore store, ScenarioEngine engine) { this.store = store; this.engine = engine; }
+    private final SimPaymentStore store; private final ScenarioEngine engine; private final boolean forcingAllowed;
+    PaymentsController(SimPaymentStore store, ScenarioEngine engine, Environment env) {
+        this.store = store; this.engine = engine; this.forcingAllowed = env.matchesProfiles("chaos | test");
+    }
 
+    /** X-Sim-Scenario overrides the magic amount, but only under the chaos/test profiles (D4); elsewhere it is ignored. */
     @PostMapping
     ResponseEntity<?> create(@RequestHeader("Idempotency-Key") @Pattern(regexp = "[A-Za-z0-9-]{8,64}") String key,
+                             @RequestHeader(name = "X-Sim-Scenario", required = false) String forced,
                              @Valid @RequestBody CreatePaymentRequest req) {
+        var scenario = forced != null && forcingAllowed ? parse(forced) : Scenario.fromAmount(req.amountPaise());
+        if (scenario == null) return ResponseEntity.badRequest().body(Map.of("error", "UNKNOWN_SCENARIO"));
+        if (scenario == Scenario.TIMEOUT_BEFORE_ACCEPT && engine.firstTimeoutFor(key)) {
+            engine.holdReply();                                           // the merchant times out; nothing was recorded
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+        }
         String hash = sha256(req.merchantReference() + "|" + req.amountPaise() + "|" + req.currency());
-        return switch (store.create(key, req.merchantReference(), req.amountPaise(), req.currency(), hash, Scenario.fromAmount(req.amountPaise()))) {
-            case CreateResult.Created c -> { engine.onCreated(c.p()); yield ResponseEntity.status(HttpStatus.CREATED).body(PaymentResponse.of(c.p())); }
+        // AMOUNT_MISMATCH: the provider records (and reports everywhere) a different whole-paise amount than requested
+        long recorded = scenario == Scenario.AMOUNT_MISMATCH ? req.amountPaise() + 100 : req.amountPaise();
+        return switch (store.create(key, req.merchantReference(), recorded, req.currency(), hash, scenario)) {
+            case CreateResult.Created c -> {
+                if (engine.onCreated(c.p())) engine.holdReply();          // accepted, but answered after the merchant gave up
+                yield ResponseEntity.status(HttpStatus.CREATED).body(PaymentResponse.of(c.p()));
+            }
             case CreateResult.Replayed r -> ResponseEntity.ok(PaymentResponse.of(r.p()));
             case CreateResult.Conflict x -> ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", x.reason().name()));
         };
@@ -45,6 +61,10 @@ class PaymentsController {
     @GetMapping("/{merchantReference}")
     ResponseEntity<PaymentResponse> lookup(@PathVariable String merchantReference) {
         return store.find(merchantReference).map(PaymentResponse::of).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
+    }
+
+    private static Scenario parse(String name) {
+        try { return Scenario.valueOf(name); } catch (IllegalArgumentException e) { return null; }
     }
 
     private static String sha256(String s) {

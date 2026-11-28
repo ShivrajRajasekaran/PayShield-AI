@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -31,7 +32,7 @@ class WebhookDispatcherTest {
         new WebhookEvent.Data("SIM-ABCDEFGHJK", "ref-1", 50_000, "INR", "SUCCEEDED", "NONE"));
 
     @BeforeEach void setUp() {
-        var props = new SimProperties("k".repeat(32), null, URI.create(receiver.baseUrl() + PATH), SECRET, 1, 0.01, null, null);
+        var props = new SimProperties("k".repeat(32), null, URI.create(receiver.baseUrl() + PATH), SECRET, 1, 0.01, null, null, null, null, null, null);
         dispatcher = new WebhookDispatcher(RestClient.builder(), JsonMapper.builder().build(), props, CLOCK);
     }
 
@@ -71,6 +72,26 @@ class WebhookDispatcherTest {
         dispatcher.send(event, SECRET);
         assertThat(deliveries()).hasSize(4);
         assertSignedIdentically(deliveries());
+    }
+
+    /** decisions.md trip-wire: bounded concurrency, so a callback storm cannot open unbounded connections to the merchant. */
+    @Test void concurrentDeliveriesAreBoundedByThePermitCount() throws Exception {
+        var props = new SimProperties("k".repeat(32), null, URI.create(receiver.baseUrl() + PATH), SECRET, 1, 0.01, null, null, null, null, null, null);
+        var bounded = new WebhookDispatcher(RestClient.builder(), JsonMapper.builder().build(), props, CLOCK, 2);
+        receiver.stubFor(post(PATH).willReturn(ok().withFixedDelay(300)));
+        long start = System.nanoTime();
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 6; i++) pool.execute(() -> bounded.send(event, SECRET));
+        }
+        assertThat(Duration.ofNanos(System.nanoTime() - start)).as("6 deliveries, 2 at a time, 300 ms each").isGreaterThanOrEqualTo(Duration.ofMillis(850));
+        assertThat(deliveries()).hasSize(6);
+    }
+
+    /** decisions.md trip-wire: ±20 % jitter so retries of many payments do not arrive in lock-step. */
+    @Test void backoffIsJitteredWithinTwentyPercent() {
+        assertThat(WebhookDispatcher.jittered(Duration.ofSeconds(10), 0.0)).isEqualTo(Duration.ofSeconds(8));
+        assertThat(WebhookDispatcher.jittered(Duration.ofSeconds(10), 0.5)).isEqualTo(Duration.ofSeconds(10));
+        assertThat(WebhookDispatcher.jittered(Duration.ofSeconds(10), 0.999_999)).isLessThan(Duration.ofSeconds(12)).isGreaterThan(Duration.ofMillis(11_999));
     }
 
     @Test void sendsAmountAsAJsonInteger() {
