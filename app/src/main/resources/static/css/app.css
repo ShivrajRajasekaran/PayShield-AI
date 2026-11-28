@@ -26,8 +26,8 @@ h1 { font-size: var(--ps-text-xl); } h2 { font-size: var(--ps-text-lg); } h3 { f
    and box-shadow vanishes in forced-colors mode. Bootstrap's .btn:focus-visible sets outline:0, hence the repeat. */
 :focus-visible, .btn:focus-visible { outline: 2px solid var(--ps-primary); outline-offset: 2px; }
 .btn:focus-visible { box-shadow: none; }
-/* Programmatic focus targets (skip-link #main, the offcanvas drawer itself) are not controls: no ring. */
-#main:focus, .offcanvas-lg:focus-visible { outline: 0; }
+/* Programmatic focus targets (skip-link #main, the offcanvas drawer, the top-up heading after a reload) are not controls: no ring. */
+#main:focus, .offcanvas-lg:focus-visible, #topup-title:focus { outline: 0; }
 
 /* inline-flex keeps labels vertically centred once min-height exceeds Bootstrap's natural height (incl. <a class="btn">). */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--ps-space-2);
@@ -43,11 +43,11 @@ h1 { font-size: var(--ps-text-xl); } h2 { font-size: var(--ps-text-lg); } h3 { f
 }
 .btn-outline-secondary { --bs-btn-color: var(--ps-ink); --bs-btn-border-color: var(--ps-border-input);
   --bs-btn-hover-bg: var(--ps-unknown-bg); --bs-btn-hover-color: var(--ps-ink); --bs-btn-hover-border-color: var(--ps-ink-secondary); }
-.form-control, .form-select { border-color: var(--ps-border-input); min-height: var(--ps-touch); }
+.form-control, .form-select { border-color: var(--ps-border-input); min-height: var(--ps-touch); background-color: var(--ps-surface); }
 /* Transparent outline becomes visible in forced-colors mode, where box-shadow is dropped. */
 .form-control:focus, .form-select:focus, .form-check-input:focus {
   border-color: var(--ps-primary); box-shadow: var(--ps-focus-ring); outline: 2px solid transparent; }
-/* Muted placeholder (4.55:1 on canvas) so a hint never reads as an entered amount. */
+/* Muted placeholder (4.76:1 on surface) so a hint never reads as an entered amount. */
 .form-control::placeholder { color: var(--ps-ink-muted); opacity: 1; }
 .input-group-text { background: var(--ps-canvas); border-color: var(--ps-border-input); color: var(--ps-ink-secondary); }
 .form-check-input { border-color: var(--ps-border-input); width: 1.25em; height: 1.25em; }
@@ -166,16 +166,17 @@ h1 { font-size: var(--ps-text-xl); } h2 { font-size: var(--ps-text-lg); } h3 { f
 .ps-balance-card { color: var(--ps-surface); border-color: var(--ps-primary-hover);
   background: linear-gradient(135deg, var(--ps-primary), var(--ps-primary-hover)); }
 .ps-balance-card .ps-eyebrow, .ps-balance-note { color: var(--ps-primary-tint); }
-.ps-balance-card .ps-balance { color: var(--ps-surface); font-size: 40px; letter-spacing: -0.02em; }
+.ps-balance-card .ps-balance { color: var(--ps-surface); font-size: var(--ps-text-3xl); letter-spacing: -0.02em; }
 .ps-balance-note { display: flex; align-items: center; gap: var(--ps-space-2); margin: var(--ps-space-3) 0 0;
   font-size: var(--ps-text-sm); }
 .ps-back { display: inline-flex; align-items: center; gap: var(--ps-space-2); align-self: flex-start;
   min-height: var(--ps-touch); font-weight: 500; text-decoration: none; }
 .ps-row--top { align-items: flex-start; }
 .ps-status-message { margin: var(--ps-space-4) 0 0; }
-.ps-facts { display: grid; gap: var(--ps-space-2); margin: var(--ps-space-4) 0 0; padding-top: var(--ps-space-4);
+/* --ps-fact-row: one text line (21px) plus breathing room, so plain rows align with the 44px copy-button row's text. */
+.ps-facts { --ps-fact-row: 28px; display: grid; gap: var(--ps-space-2); margin: var(--ps-space-4) 0 0; padding-top: var(--ps-space-4);
   border-top: 1px solid var(--ps-divider); }
-.ps-facts > div { display: flex; justify-content: space-between; align-items: center; gap: var(--ps-space-3); min-height: 28px; }
+.ps-facts > div { display: flex; justify-content: space-between; align-items: center; gap: var(--ps-space-3); min-height: var(--ps-fact-row); }
 .ps-facts dt { font-weight: 400; font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); }
 .ps-facts dd { margin: 0; font-size: var(--ps-text-sm); text-align: right; min-width: 0; }
 .ps-hint { margin: var(--ps-space-2) 0 0; font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); font-variant-numeric: tabular-nums; }
@@ -194,7 +195,8 @@ h1 .ps-eyebrow { font-weight: 500; }
   background-size: 200% 100%; animation: ps-shimmer 1.2s linear infinite; border-radius: var(--ps-radius-input); min-height: 16px; }
 @keyframes ps-shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .ps-skeleton { animation: none; } }
-.ps-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: var(--ps-space-2); margin: var(--ps-space-3) 0; }
+/* --ps-chip-min: narrowest chip that still fits "₹1,000" at 14px; four fit a 390px phone's card in one row. */
+.ps-chips { --ps-chip-min: 64px; display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--ps-chip-min), 1fr)); gap: var(--ps-space-2); margin: var(--ps-space-3) 0; }
 .ps-chips .btn { min-height: var(--ps-touch); padding-inline: var(--ps-space-2); border-radius: var(--ps-radius-pill); }
 /* Compact 36px controls are for fine pointers only; touch devices always get the 44px target. */
 @media (pointer: coarse) { .btn-sm { min-height: var(--ps-touch); } }

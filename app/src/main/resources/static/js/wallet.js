@@ -19,12 +19,18 @@ if (form) {
     if (message) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
   };
 
+  // A back/forward-cache restore would show a stale balance/history and possibly a stuck busy button.
+  window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
+
+  // Touch: focus the submit button (no on-screen keyboard popping up); mouse: the input, to adjust the amount;
+  // keyboard (pointerType ''), or browsers without it: focus stays on the chip.
   form.querySelector('.ps-chips').addEventListener('click', (e) => {
     const chip = e.target.closest('[data-amount]');
     if (!chip) return;
     input.value = chip.dataset.amount;
     setFieldError('');
-    input.focus();
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') submit.focus();
+    else if (e.pointerType === 'mouse') input.focus();
   });
   input.addEventListener('input', () => { if (input.classList.contains('is-invalid')) setFieldError(''); });
 
@@ -34,9 +40,11 @@ if (form) {
     hideError(formError);
     const paise = rupeesToPaise(input.value);
     if (paise === null || paise < min || paise > max) {
-      setFieldError(paise === null && input.value.trim() !== ''
-        ? `Enter a number like 500 or 499.50, ${range}.` : `Enter an amount ${range}.`);
-      input.focus();
+      const message = paise === null && input.value.trim() !== ''
+        ? `Enter a number like 500 or 499.50, ${range}.` : `Enter an amount ${range}.`;
+      setFieldError(message);
+      // Moving focus reads the error via aria-describedby; when focus is already there (Enter in the field), announce it.
+      if (document.activeElement === input) announce(message); else input.focus();
       return;
     }
     setFieldError('');

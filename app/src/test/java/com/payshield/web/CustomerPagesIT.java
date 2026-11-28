@@ -1,13 +1,17 @@
 package com.payshield.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.payshield.support.*;
 import jakarta.servlet.RequestDispatcher;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.*;
@@ -16,6 +20,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.ResultMatcher;
 
 class CustomerPagesIT extends IntegrationTestBase {
     @Autowired MockMvc mvc; @Autowired JdbcClient jdbc;
@@ -33,8 +38,7 @@ class CustomerPagesIT extends IntegrationTestBase {
            .andExpect(content().string(containsString("Between ₹1.00 and ₹10,000.00.")))
            .andExpect(content().string(containsString("Payment method: UPI")))
            .andExpect(content().string(containsString("No top-ups yet")))
-           .andExpect(content().string(not(containsString("<script>"))))       // CSP: no inline scripts
-           .andExpect(content().string(not(containsString("style=\""))));
+           .andExpect(cspClean());
     }
 
     @Test void walletHistoryListsLatestTopupsWithAmountIstTimeAndStatus() throws Exception {
@@ -62,25 +66,45 @@ class CustomerPagesIT extends IntegrationTestBase {
            .andExpect(status().isOk()).andExpect(content().string(containsString("data-testid=\"pay-button\"")))
            .andExpect(content().string(containsString("Pay ₹500.00")))
            .andExpect(content().string(not(containsString("data-testid=\"check-status\""))))
-           .andExpect(content().string(not(containsString("style=\""))));
+           .andExpect(cspClean());
         fx.attempt(i, w, 50_000, "UNKNOWN", "NOT_CREDITED");
         mvc.perform(get("/topups/{id}", i).with(user(TestUsers.customer(c))))
            .andExpect(content().string(not(containsString("data-testid=\"pay-button\""))))
            .andExpect(content().string(containsString("Do not retry this top-up yet.")));
     }
 
-    @Test void verifyingTopupOffersStatusCheckReferenceAndDoNotPayAgainBanner() throws Exception {
+    @Test void verifyingTopupOffersStatusCheckAndReferenceAndItsMessageWarnsAgainstRetrying() throws Exception {
         UUID c = fx.customer("CUSTOMER"); UUID w = fx.wallet(c, 0); UUID i = fx.intent(c, w, 50_000, "PAYING");
         UUID a = fx.attempt(i, w, 50_000, "UNKNOWN", "NOT_CREDITED");
+        String ref = "SIM-" + a.toString().substring(0, 8);
         topupPage(c, i)
            .andExpect(content().string(containsString("data-testid=\"check-status\"")))
-           .andExpect(content().string(containsString("Do not pay again for this top-up until the status is verified.")))
-           .andExpect(content().string(containsString("data-copy=\"SIM-" + a.toString().substring(0, 8) + "\"")))
+           .andExpect(content().string(containsString("Do not retry this top-up yet.")))
+           .andExpect(content().string(not(containsString("data-testid=\"hold-banner\""))))   // the message already says it
+           .andExpect(content().string(containsString("data-copy=\"" + ref + "\"")))
+           .andExpect(content().string(containsString("data-reference=\"" + ref + "\"")))
            .andExpect(content().string(containsString("data-view=\"VERIFYING\"")))
-           .andExpect(content().string(containsString("data-poll=\"true\"")));
+           .andExpect(content().string(containsString("data-poll=\"FAST\"")))
+           .andExpect(cspClean());
     }
 
-    @Test void underReviewHidesStatusCheckButKeepsBannerAndSupportNote() throws Exception {
+    @Test void pendingAndPaidCreditPendingOfferStatusCheckWithTheHoldBanner() throws Exception {
+        UUID c = fx.customer("CUSTOMER"); UUID w = fx.wallet(c, 0);
+        UUID pending = fx.intent(c, w, 50_000, "PAYING");
+        fx.attempt(pending, w, 50_000, "PENDING", "NOT_CREDITED");
+        UUID crediting = fx.intent(c, w, 50_000, "PAYING");
+        fx.attempt(crediting, w, 50_000, "SUCCEEDED", "NOT_CREDITED");
+        for (UUID i : new UUID[] {pending, crediting})
+            topupPage(c, i)
+               .andExpect(content().string(containsString("data-testid=\"check-status\"")))
+               .andExpect(content().string(containsString("Do not pay again for this top-up until it is resolved.")))
+               .andExpect(content().string(not(containsString("data-testid=\"pay-button\""))))
+               .andExpect(content().string(containsString("data-poll=\"FAST\"")));
+        topupPage(c, pending).andExpect(content().string(containsString("data-view=\"PENDING\"")));
+        topupPage(c, crediting).andExpect(content().string(containsString("data-view=\"PAID_CREDIT_PENDING\"")));
+    }
+
+    @Test void underReviewHidesStatusCheckAndShowsTheSupportNote() throws Exception {
         UUID c = fx.customer("CUSTOMER"); UUID w = fx.wallet(c, 0); UUID i = fx.intent(c, w, 50_000, "PAYING");
         UUID a = fx.attempt(i, w, 50_000, "UNKNOWN", "NOT_CREDITED");
         jdbc.sql("update payment_attempts set recovery_status = 'ESCALATED' where id = ?").param(a).update();
@@ -88,7 +112,9 @@ class CustomerPagesIT extends IntegrationTestBase {
            .andExpect(content().string(containsString("Under review")))
            .andExpect(content().string(not(containsString("data-testid=\"check-status\""))))
            .andExpect(content().string(not(containsString("data-testid=\"pay-button\""))))
-           .andExpect(content().string(containsString("Do not pay again for this top-up until the status is verified.")))
+           .andExpect(content().string(containsString("Do not pay again for this top-up.")))    // from the status message
+           .andExpect(content().string(not(containsString("data-testid=\"hold-banner\""))))
+           .andExpect(content().string(containsString("data-poll=\"SLOW\"")))
            .andExpect(content().string(containsString("data-testid=\"support-note\"")))
            .andExpect(content().string(containsString("never ask for your UPI PIN or OTP")));
     }
@@ -102,12 +128,25 @@ class CustomerPagesIT extends IntegrationTestBase {
         for (UUID i : new UUID[] {failed, done})
             topupPage(c, i)
                .andExpect(content().string(not(containsString("data-testid=\"check-status\""))))
-               .andExpect(content().string(not(containsString("Do not pay again for this top-up"))))
-               .andExpect(content().string(containsString("data-poll=\"false\"")));
+               .andExpect(content().string(not(containsString("data-testid=\"hold-banner\""))))
+               .andExpect(content().string(containsString("data-poll=\"OFF\"")));
         topupPage(c, failed).andExpect(content().string(containsString("Failed")))
             .andExpect(content().string(containsString("data-testid=\"pay-button\"")));       // a cleanly failed attempt may be retried
         topupPage(c, done).andExpect(content().string(containsString("Completed")))
-            .andExpect(content().string(containsString("Wallet credited successfully.")));
+            .andExpect(content().string(containsString("Wallet credited successfully.")))
+            .andExpect(content().string(containsString("data-testid=\"back-to-wallet\"")));
+    }
+
+    @Test void expiredTopupOffersANewTopupInsteadOfPay() throws Exception {
+        UUID c = fx.customer("CUSTOMER"); UUID w = fx.wallet(c, 0); UUID i = fx.intent(c, w, 50_000, "OPEN");
+        clock.advance(Duration.ofMinutes(16));
+        topupPage(c, i)
+           .andExpect(content().string(containsString("data-view=\"EXPIRED\"")))
+           .andExpect(content().string(containsString("data-testid=\"new-topup\"")))
+           .andExpect(content().string(containsString("Start a new top-up")))
+           .andExpect(content().string(not(containsString("data-testid=\"pay-button\""))))
+           .andExpect(content().string(not(containsString("data-testid=\"check-status\""))))
+           .andExpect(content().string(containsString("data-poll=\"OFF\"")));
     }
 
     @Test void otherCustomersTopupIs404() throws Exception {
@@ -131,6 +170,19 @@ class CustomerPagesIT extends IntegrationTestBase {
         styledErrorPage(errorDispatch(403, TestUsers.admin()), 403, "You don’t have access to this page");
         styledErrorPage(errorDispatch(404, TestUsers.customer()), 404, "We couldn’t find that page");
         styledErrorPage(errorDispatch(500, TestUsers.customer()), 500, "Something went wrong on our side");
+        styledErrorPage(errorDispatch(503, TestUsers.customer()), 503, "Something went wrong on our side");
+        styledErrorPage(errorDispatch(405, TestUsers.customer()), 405, "We couldn’t complete that request");
+    }
+
+    /** The 405 itself; its styled rendering through /error is covered above (MockMvc does not follow sendError). */
+    @Test void wrongMethodOnAPageRoute() throws Exception {
+        mvc.perform(post("/wallet").with(user(TestUsers.customer())).with(csrf())).andExpect(status().isMethodNotAllowed());
+    }
+
+    @Test void signedOutErrorPageOffersSignIn() throws Exception {
+        mvc.perform(get("/error").accept(MediaType.TEXT_HTML).requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 404))
+           .andExpect(status().isNotFound())
+           .andExpect(content().string(containsString("href=\"/login\" data-testid=\"error-home\">Sign in</a>")));
     }
 
     private ResultActions topupPage(UUID customer, UUID intent) throws Exception {
@@ -149,7 +201,13 @@ class CustomerPagesIT extends IntegrationTestBase {
             .andExpect(content().string(containsString(heading)))
             .andExpect(content().string(containsString("data-testid=\"error-home\"")))
             .andExpect(content().string(not(containsString("urn:payshield:problem"))))
-            .andExpect(content().string(not(containsString("style=\""))));
+            .andExpect(cspClean());
+    }
+
+    /** Strict CSP: no style attributes, and every <script> tag loads from a src (no inline code). */
+    private static ResultMatcher cspClean() {
+        return result -> assertThat(result.getResponse().getContentAsString())
+            .doesNotContain("style=\"").doesNotContainPattern("<script(?![^>]*\\ssrc=)");
     }
 
     private void createdAt(UUID intent, Instant at) {

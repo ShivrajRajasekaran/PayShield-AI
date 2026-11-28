@@ -7,6 +7,8 @@ import com.payshield.common.error.PayShieldException;
 import com.payshield.common.money.Money;
 import com.payshield.wallet.WalletRepository;
 import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.hibernate.exception.ConstraintViolationException;
@@ -76,13 +78,21 @@ public class TopupService {
     private CreateResult replay(TopupIntent existing, String hash) {
         if (!existing.getRequestHash().equals(hash))
             throw new PayShieldException(ErrorCode.IDEMPOTENCY_KEY_REUSED, "This Idempotency-Key was already used with a different request.");
-        var latest = attempts.findCurrentByIntentId(existing.getId()).orElse(null);
-        return new CreateResult(TopupViews.of(existing, latest, clock.instant()), false);
+        return new CreateResult(view(existing, clock.instant()), false);
     }
 
     public TopupViews.TopupView get(UUID customerId, UUID intentId) {
-        var intent = intents.findByIdAndCustomerId(intentId, customerId).orElseThrow(PayShieldException::notFound);
-        var latest = attempts.findCurrentByIntentId(intentId).orElse(null);
-        return TopupViews.of(intent, latest, clock.instant());
+        return view(intents.findByIdAndCustomerId(intentId, customerId).orElseThrow(PayShieldException::notFound), clock.instant());
+    }
+
+    /** The customer's 10 latest top-ups, newest first. One current-attempt query per row: N+1 (<= 10) accepted for the MVP. */
+    public List<TopupViews.TopupView> recent(UUID customerId) {
+        var now = clock.instant();
+        return intents.findTop10ByCustomerIdOrderByCreatedAtDesc(customerId).stream().map(i -> view(i, now)).toList();
+    }
+
+    /** The single place an intent becomes a customer view: always with its current (live-first) attempt. */
+    private TopupViews.TopupView view(TopupIntent intent, Instant now) {
+        return TopupViews.of(intent, attempts.findCurrentByIntentId(intent.getId()).orElse(null), now);
     }
 }
