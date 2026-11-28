@@ -202,5 +202,14 @@ App `RestClient`: connect 1 s, read 3 s. Status-poll backoff 5 s → 10 s → 20
     - Extending the horizon changes no earlier example.
     - Mutation check: widening the delay window to include unresolved payments turns both `LeakageTest` and `TelemetryObserverTest` red.
   - `PaymentFeatures` (Task 2.3's record) landed early because the dataset needs it. `FeatureEncoder`, `Standardizer` and the rule baseline remain Task 2.3.
-- Re-tune D3 band cut-offs from the Week-2 validation PR curve; record the final values here.
+- **Week-2 risk results (Tasks 2.3–2.10, 2026-11-28).**
+  - **Held-out test** (seed 42, 12,675 rows, prevalence 6.64 %), through the serving path:
+    - `risk-lr-v1`: PR-AUC 0.222, Brier 0.0572 (a constant guess scores 0.0620); at HIGH ≥ 30, precision 0.344 and recall 0.162.
+    - `rules-v1`: PR-AUC 0.159; at ≥ 30, precision 0.139 and recall 0.767.
+    - The model is at chance on normal traffic (PR-AUC 0.012 vs 0.011), by design: unexpected failures are unpredictable.
+    - The UI still says "risk index", not "%": Brier beats the constant baseline, but no reliability check has been done yet (D3).
+  - **Live endpoint latency:** `POST /api/v1/topups/{id}/risk` on the real jars with Compose PostgreSQL. 200 calls after 10 warm-up, client-side on localhost, including the DB insert and audit row: p50 14.4 ms, p95 22.7 ms, p99 42.6 ms, max 83.2 ms. Target p95 < 500 ms. Model `predict` alone: p50 1 µs, p95 3 µs.
+  - **Merchant latency is not predictive in this simulator.** In the live run, an injected MERCHANT_LATENCY episode turned the "Merchant response time" signal to Degraded while the model stayed LOW (4/100). In `OutcomeModel`, merchant latency only slows probes and never delays a confirmation, so the model correctly learned it carries no risk; the rule baseline would have flagged it. If a real merchant's callbacks do slow down with its own latency, change the simulator's outcome model and retrain; don't hand-tune the policy.
+
+- Re-tune D3 band cut-offs from the Week-2 validation PR curve; record the final values here. **Done (Week 2): see D3 Bands.**
 - Confirm the springdoc 3.x ↔ Boot 4.1.3 pairing when OpenAPI is added (Week 4).
