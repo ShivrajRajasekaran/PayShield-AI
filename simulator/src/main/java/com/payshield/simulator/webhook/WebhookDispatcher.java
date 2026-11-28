@@ -1,0 +1,55 @@
+package com.payshield.simulator.webhook;
+
+import com.payshield.simulator.config.SimProperties;
+import java.net.http.HttpClient;
+import java.time.Clock;
+import java.time.Duration;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Delivers signed webhooks. Logs event id, type and status only: never the body, the signature or the secret. */
+@Component
+public class WebhookDispatcher {
+    static final int MAX_RETRIES = 3;
+    private static final Logger log = LoggerFactory.getLogger(WebhookDispatcher.class);
+    private final RestClient client; private final JsonMapper json; private final SimProperties props; private final Clock clock;
+
+    WebhookDispatcher(RestClient.Builder builder, JsonMapper json, SimProperties props, Clock clock) {
+        var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
+            .version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(2)).build());
+        factory.setReadTimeout(Duration.ofSeconds(5));
+        this.client = builder.requestFactory(factory).build(); this.json = json; this.props = props; this.clock = clock;
+    }
+
+    /**
+     * Sends once, then retries up to {@value #MAX_RETRIES} times on 5xx/IO (never on 4xx) with scaled linear backoff.
+     * The body bytes are serialised once and every attempt is signed over exactly those bytes.
+     * `secret` is a parameter so a later BAD_SIGNATURE scenario can sign with a wrong key.
+     */
+    public void send(WebhookEvent event, String secret) {
+        byte[] body = json.writeValueAsBytes(event);
+        for (int attempt = 1; attempt <= 1 + MAX_RETRIES; attempt++) {
+            if (attempt > 1 && !sleep(props.scaled(Duration.ofSeconds(2L * (attempt - 1))))) return;
+            try {
+                var status = client.post().uri(props.webhookUrl()).contentType(MediaType.APPLICATION_JSON)
+                    .header("PayShield-Signature", WebhookSigner.header(secret, clock.instant().getEpochSecond(), body))
+                    .body(body).retrieve().onStatus(s -> true, (req, res) -> {}).toBodilessEntity().getStatusCode();
+                log.info("webhook event={} type={} attempt={} status={}", event.eventId(), event.type(), attempt, status.value());
+                if (!status.is5xxServerError()) return;
+            } catch (RuntimeException e) {
+                log.warn("webhook event={} type={} attempt={} failed error={}", event.eventId(), event.type(), attempt, e.getClass().getSimpleName());
+            }
+        }
+        log.warn("webhook event={} type={} abandoned after {} attempts", event.eventId(), event.type(), 1 + MAX_RETRIES);
+    }
+
+    private static boolean sleep(Duration d) {
+        try { Thread.sleep(d); return true; }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; }
+    }
+}

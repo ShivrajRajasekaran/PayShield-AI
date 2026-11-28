@@ -1,0 +1,6 @@
+sim:
+  api-key: test-sim-api-key-000000000000000000
+  admin-token: test-sim-admin-token-0000000000000000
+  webhook-secret: whsec_test_primary_00000000000000000
+  delay-scale: 0.05
+  seed: 7
