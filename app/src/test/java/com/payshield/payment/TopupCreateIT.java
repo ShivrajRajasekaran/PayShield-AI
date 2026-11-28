@@ -22,8 +22,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.*;
 import org.springframework.transaction.support.TransactionTemplate;
 
-@IntegrationTest
-class TopupCreateIT {
+class TopupCreateIT extends IntegrationTestBase {
     static final String BODY = "{\"amountPaise\":50000,\"currency\":\"INR\"}";
 
     @Autowired MockMvc mvc; @Autowired JdbcClient jdbc; @Autowired TopupService topups; @Autowired TransactionTemplate tx;

@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.payshield.support.Fixtures;
-import com.payshield.support.IntegrationTest;
+import com.payshield.support.IntegrationTestBase;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,8 +16,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Financial invariants enforced by the database itself (CLAUDE.md invariant 2). */
-@IntegrationTest
-class SchemaConstraintsIT {
+class SchemaConstraintsIT extends IntegrationTestBase {
     @Autowired JdbcClient jdbc;
     Fixtures fx;
 

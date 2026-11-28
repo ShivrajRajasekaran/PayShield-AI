@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.annotation.JsonValue;
-import com.payshield.support.IntegrationTest;
+import com.payshield.support.IntegrationTestBase;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -13,8 +13,7 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-@IntegrationTest
-class AuditLogIT {
+class AuditLogIT extends IntegrationTestBase {
     @Autowired AuditLog audit; @Autowired JdbcClient jdbc;
 
     record Row(String actor, String action, String jsonType, String amountPaise, String raw, String correlationId) {}

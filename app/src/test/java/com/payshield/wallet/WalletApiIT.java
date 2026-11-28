@@ -19,8 +19,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-@IntegrationTest
-class WalletApiIT {
+class WalletApiIT extends IntegrationTestBase {
     @Autowired MockMvc mvc; @Autowired JdbcClient jdbc;
     Fixtures fx;
     @BeforeEach void setUp() { fx = new Fixtures(jdbc); }

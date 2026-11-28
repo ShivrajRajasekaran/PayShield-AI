@@ -3,7 +3,7 @@ package com.payshield.wallet;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.payshield.support.Fixtures;
-import com.payshield.support.IntegrationTest;
+import com.payshield.support.IntegrationTestBase;
 import com.payshield.wallet.WalletCreditService.Outcome;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,9 +22,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * Exactly-once credit under real contention (row locks, not luck). The DB backstop uq(attempt_id, entry_type) on its own
  * is proven in SchemaConstraintsIT.walletEntryIsUniquePerAttemptAndType.
  */
-@IntegrationTest
 @Timeout(60)
-class WalletCreditConcurrencyIT {
+class WalletCreditConcurrencyIT extends IntegrationTestBase {
     @Autowired WalletCreditService credit; @Autowired JdbcClient jdbc;
     Fixtures fx;
 

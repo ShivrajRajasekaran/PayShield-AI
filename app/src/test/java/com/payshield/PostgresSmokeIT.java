@@ -2,13 +2,12 @@ package com.payshield;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.payshield.support.IntegrationTest;
+import com.payshield.support.IntegrationTestBase;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-@IntegrationTest
-class PostgresSmokeIT {
+class PostgresSmokeIT extends IntegrationTestBase {
     @Autowired JdbcClient jdbc;
 
     @Test

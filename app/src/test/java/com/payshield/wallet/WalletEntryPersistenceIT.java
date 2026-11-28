@@ -3,14 +3,13 @@ package com.payshield.wallet;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.payshield.support.Fixtures;
-import com.payshield.support.IntegrationTest;
+import com.payshield.support.IntegrationTestBase;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-@IntegrationTest
-class WalletEntryPersistenceIT {
+class WalletEntryPersistenceIT extends IntegrationTestBase {
     @Autowired WalletEntryRepository entries; @Autowired JdbcClient jdbc;
 
     /** Ledger rows are insert-only: save() must persist (same instance, no pre-SELECT), never merge a copy. */

@@ -28,3 +28,8 @@ logging:
   pattern.level: "%5p [cid=%X{correlationId:-}]"
 payshield:
   scheduling.enabled: true
+  provider.simupi:
+    base-url: ${SIM_BASE_URL:http://localhost:8090}
+    api-key: ${SIM_API_KEY:}
+    connect-timeout: 1s
+    read-timeout: 3s

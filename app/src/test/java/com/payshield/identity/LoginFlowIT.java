@@ -7,7 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import com.payshield.support.IntegrationTest;
+import com.payshield.support.IntegrationTestBase;
 import java.util.Locale;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -18,8 +18,7 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.test.web.servlet.MockMvc;
 
 /** Real form login against the database: registration -> POST /login -> role landing page. */
-@IntegrationTest
-class LoginFlowIT {
+class LoginFlowIT extends IntegrationTestBase {
     @Autowired MockMvc mvc;
     @Autowired CustomerRegistration registration;
 

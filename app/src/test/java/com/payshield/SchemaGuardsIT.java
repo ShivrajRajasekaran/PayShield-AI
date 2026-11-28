@@ -2,7 +2,7 @@ package com.payshield;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.payshield.support.IntegrationTest;
+import com.payshield.support.IntegrationTestBase;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,8 +10,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Schema conventions (CLAUDE.md invariant 1, postgresql skill) and index usability for the due-job queries. */
-@IntegrationTest
-class SchemaGuardsIT {
+class SchemaGuardsIT extends IntegrationTestBase {
     static final List<String> TABLES = List.of("customers", "wallets", "topup_intents", "risk_assessments", "payment_attempts",
         "provider_events", "webhook_rejections", "wallet_entries", "reconciliation_cases", "audit_events");
 
