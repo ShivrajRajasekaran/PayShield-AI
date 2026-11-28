@@ -93,14 +93,15 @@ public class PaymentStateService {
         if (a.getProviderReference() == null) a.bindProviderReference(snap.providerReference());
         // Interim rule until Task 3.4 applies recovery evidence: money may be going back, so record the status, never
         // credit, and leave it to a person. Escalating BEFORE the status keeps a FAILED attempt's intent blocked.
+        // Audited once, when it escalates: duplicate deliveries of the same evidence add nothing.
         boolean recovery = snap.recovery() != RecoveryEvidence.NONE;
+        boolean newlyEscalated = recovery && a.getRecoveryStatus() != RecoveryStatus.ESCALATED;
         if (recovery) a.escalate(now);
         var t = applyStatus(locked, snap.status(), source, now);
-        if (recovery) {
-            keepDue(a, now);
+        if (recovery) keepDue(a, now);
+        if (newlyEscalated)
             audit.record("payment_attempt", attemptId, Actor.provider(a.getProvider()), "PROVIDER_RECOVERY_UNHANDLED",
                          Map.of("recovery", snap.recovery().name(), "source", source));
-        }
         return new ApplyResult(t, false, !recovery && t != TransitionResult.CONFLICT && creditDue(a));
     }
 

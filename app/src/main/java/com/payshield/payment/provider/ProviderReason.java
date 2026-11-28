@@ -27,6 +27,8 @@ public enum ProviderReason {
     ECHO_MISMATCH,
     /** Recovery evidence we do not recognise (e.g. a new CHARGEBACK): never read it as NONE. */
     UNKNOWN_RECOVERY,
+    /** An initiation answer (e.g. an idempotent replay) already reports recovery evidence: resolve it by lookup, never credit from it. */
+    RECOVERY_ON_INITIATION,
     /** Anything else thrown while calling the provider; treated as "may have happened". */
     UNEXPECTED_ERROR
 }

@@ -42,11 +42,32 @@ class PaymentRecoveryEvidenceIT extends PaymentApiTestSupport {
         String attempt = attemptId(intent);
 
         var result = settlement.settle(UUID.fromString(attempt), snapshot(attempt, RecoveryEvidence.REFUNDED), "WEBHOOK");
+        var duplicate = settlement.settle(UUID.fromString(attempt), snapshot(attempt, RecoveryEvidence.REFUNDED), "WEBHOOK");
 
         assertThat(result.creditDue()).isFalse();
+        assertThat(duplicate.creditDue()).isFalse();
         assertThat(attemptColumn(attempt, "wallet_status")).isEqualTo("NOT_CREDITED");
         assertThat(attemptColumn(attempt, "recovery_status")).isEqualTo("ESCALATED");
         assertThat(fx.balance(wallet)).isZero();
+        assertThat(audits(attempt, "PROVIDER_RECOVERY_UNHANDLED")).as("a duplicate delivery is not re-audited").isEqualTo(1);
+    }
+
+    /** Escalating BEFORE the FAILED status is applied keeps the intent blocked: the provider may still be returning money. */
+    @Test void lookupFailedWithRefundPendingKeepsTheIntentBlocked() throws Exception {
+        stubAccepted("PENDING");
+        String intent = createIntent(50_000);
+        pay(intent);
+        String attempt = attemptId(intent);
+        stubLookup(attempt, attemptColumn(attempt, "provider_reference"), "FAILED", 50_000, "REFUND_PENDING");
+
+        statusCheck(intent).andExpect(status().isOk())
+            .andExpect(jsonPath("$.view").value("UNDER_REVIEW")).andExpect(jsonPath("$.canPay").value(false));
+
+        assertThat(attemptColumn(attempt, "provider_status")).isEqualTo("FAILED");
+        assertThat(attemptColumn(attempt, "recovery_status")).isEqualTo("ESCALATED");
+        assertThat(attemptColumn(attempt, "next_check_at")).isNotNull();
+        assertThat(jdbc.sql("select status from topup_intents where id = ?::uuid").param(intent).query(String.class).single()).isEqualTo("PAYING");
+        assertThat(attempts(intent)).isEqualTo(1);
         assertThat(audits(attempt, "PROVIDER_RECOVERY_UNHANDLED")).isEqualTo(1);
     }
 

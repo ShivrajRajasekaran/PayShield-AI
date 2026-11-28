@@ -90,6 +90,14 @@ class SimUpiPaymentProviderIT extends IntegrationTestBase {
         assertThat(provider.initiate(REQ, IDEM)).isEqualTo(new InitiationResult.Accepted("SIM-ABC", ProviderStatus.SUCCEEDED));
     }
 
+    /** Recovery evidence on an initiation answer (e.g. a replay of a reversed payment) must go through lookup, never be credited. */
+    @ParameterizedTest @ValueSource(strings = {"REVERSED", "REFUND_PENDING", "REFUNDED", "CHARGEBACK"})
+    void initiationReportingRecoveryIsIndeterminate(String recovery, CapturedOutput out) {
+        stubInitiate(200, payment("50000", "SUCCEEDED", recovery));
+        assertThat(provider.initiate(REQ, IDEM)).isEqualTo(new InitiationResult.Indeterminate("RECOVERY_ON_INITIATION"));
+        assertThat(out.getAll()).containsPattern("WARN .*op=initiate outcome=Indeterminate reason=RECOVERY_ON_INITIATION http=200 recovery=" + recovery);
+    }
+
     @Test void unknownProviderStatusIsAcceptedAsUnknownNeverSuccess() {
         stubInitiate(201, payment("50000", "SETTLING", "NONE"));
         assertThat(provider.initiate(REQ, IDEM)).isEqualTo(new InitiationResult.Accepted("SIM-ABC", ProviderStatus.UNKNOWN));

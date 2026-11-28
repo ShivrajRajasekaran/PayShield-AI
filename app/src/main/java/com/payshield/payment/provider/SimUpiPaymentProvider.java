@@ -152,7 +152,9 @@ public class SimUpiPaymentProvider implements PaymentProvider {
         if (d == null) return new Verdict<>(indeterminate.apply(UNREADABLE_BODY.name()), null);
         var problem = missingField(d).map(f -> new Verdict<>(indeterminate.apply(MISSING_FIELD.name()), "field=" + f))
             .or(() -> echoMismatch(d, req.merchantReference(), req.amountPaise(), req.currency())
-                .map(f -> new Verdict<>(indeterminate.apply(ECHO_MISMATCH.name()), "field=" + f)));
+                .map(f -> new Verdict<>(indeterminate.apply(ECHO_MISMATCH.name()), "field=" + f)))
+            .or(() -> RecoveryEvidence.NONE.name().equals(d.recovery()) ? Optional.empty()
+                : Optional.of(new Verdict<>(indeterminate.apply(RECOVERY_ON_INITIATION.name()), "recovery=" + sanitize(d.recovery()))));
         return problem.orElseGet(() -> new Verdict<>(new InitiationResult.Accepted(d.providerReference(), mapStatus(d.status())), null));
     }
 
