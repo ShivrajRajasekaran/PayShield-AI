@@ -28,8 +28,17 @@ import org.springframework.test.context.*;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@ActiveProfiles("test")
+/**
+ * Test values are inline properties, NOT a profile YAML: relaxed binding maps OS variables such as SIM_API_KEY/SIM_SEED
+ * straight onto sim.api-key/sim.seed and outranks every config file, so a shell that sourced scripts/dev-env.ps1 would
+ * otherwise run the suite with the developer's real keys. Inline test properties outrank the environment.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+    "sim.api-key=" + HealthyFlowTest.KEY,
+    "sim.admin-token=test-sim-admin-token-0000000000000000",
+    "sim.webhook-secret=whsec_test_primary_00000000000000000",
+    "sim.delay-scale=0.05",
+    "sim.seed=7"})
 class HealthyFlowTest {
     static final String KEY = "test-sim-api-key-000000000000000000";
     @RegisterExtension static WireMockExtension app = WireMockExtension.newInstance().options(wireMockConfig().dynamicPort()).build();
