@@ -34,6 +34,11 @@
     <bootstrap-icons.version>1.13.2</bootstrap-icons.version>
     <wiremock.version>3.13.2</wiremock.version>
     <springdoc.version>3.2.1</springdoc.version>
+    <!-- Test JVM args. argLine stays empty unless an agent such as JaCoCo's prepare-agent fills it (read late as @{argLine}).
+         Modules that test with Mockito set mockito.agent to -javaagent:${org.mockito:mockito-core:jar} (path from
+         dependency:properties), because future JDKs refuse Mockito's self-attach. Modules without Mockito leave it empty. -->
+    <argLine/>
+    <mockito.agent/>
   </properties>
 
   <dependencyManagement>
@@ -78,7 +83,18 @@
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <executions><execution><id>dependency-paths</id><goals><goal>properties</goal></goals></execution></executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration><argLine>@{argLine} ${mockito.agent}</argLine></configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-failsafe-plugin</artifactId>
+        <configuration><argLine>@{argLine} ${mockito.agent}</argLine></configuration>
         <executions><execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution></executions>
       </plugin>
     </plugins>

@@ -23,7 +23,12 @@ class SecurityIT extends IntegrationTestBase {
         mvc.perform(get("/wallet")).andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/login"));
     }
     @Test void anonymousApiGets401NotRedirect() throws Exception {
-        mvc.perform(get("/api/v1/wallet")).andExpect(status().isUnauthorized()).andExpect(header().doesNotExist("Location"));
+        mvc.perform(get("/api/v1/wallet")).andExpect(status().isUnauthorized()).andExpect(header().doesNotExist("Location"))
+           .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+           .andExpect(jsonPath("$.status").value(401))
+           .andExpect(jsonPath("$.type").value("urn:payshield:problem:UNAUTHENTICATED"))
+           .andExpect(jsonPath("$.title").value("Authentication required"))
+           .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
     }
     @Test void loginPageRendersWithCsrf() throws Exception {
         mvc.perform(get("/login")).andExpect(status().isOk())

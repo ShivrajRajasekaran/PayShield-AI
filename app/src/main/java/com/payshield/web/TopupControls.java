@@ -11,7 +11,10 @@ import java.util.Set;
  * in flight, so a new {@link CustomerView} lands on the safe side (warn, poll) until it is placed deliberately.
  */
 record TopupControls(boolean checkable, boolean hold, Poll poll) {
-    /** FAST: the background verifier resolves it within seconds; SLOW: a person or the provider's refund flow does. */
+    /**
+     * How often the page re-reads the stored status (it never asks the provider). FAST: a status check, or later a webhook
+     * or the reconciliation sweep, may move it soon; SLOW: a person or the provider's refund flow resolves it.
+     */
     enum Poll { OFF, FAST, SLOW }
 
     /** Final, or waiting for the customer to act: nothing to warn about or wait for. */

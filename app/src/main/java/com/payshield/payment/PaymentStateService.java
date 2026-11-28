@@ -5,6 +5,7 @@ import com.payshield.common.audit.AuditLog;
 import com.payshield.payment.PaymentLocks.LockedAttempt;
 import com.payshield.payment.provider.InitiationResult;
 import com.payshield.payment.provider.ProviderPaymentSnapshot;
+import com.payshield.payment.provider.RecoveryEvidence;
 import com.payshield.payment.state.ProviderStatus;
 import com.payshield.payment.state.RecoveryStatus;
 import com.payshield.payment.state.TransitionResult;
@@ -90,9 +91,17 @@ public class PaymentStateService {
             return new ApplyResult(TransitionResult.NO_OP, true, false);
         }
         if (a.getProviderReference() == null) a.bindProviderReference(snap.providerReference());
+        // Interim rule until Task 3.4 applies recovery evidence: money may be going back, so record the status, never
+        // credit, and leave it to a person. Escalating BEFORE the status keeps a FAILED attempt's intent blocked.
+        boolean recovery = snap.recovery() != RecoveryEvidence.NONE;
+        if (recovery) a.escalate(now);
         var t = applyStatus(locked, snap.status(), source, now);
-        // Recovery evidence (reversal/refund) is applied in Task 3.4.
-        return new ApplyResult(t, false, t != TransitionResult.CONFLICT && creditDue(a));
+        if (recovery) {
+            keepDue(a, now);
+            audit.record("payment_attempt", attemptId, Actor.provider(a.getProvider()), "PROVIDER_RECOVERY_UNHANDLED",
+                         Map.of("recovery", snap.recovery().name(), "source", source));
+        }
+        return new ApplyResult(t, false, !recovery && t != TransitionResult.CONFLICT && creditDue(a));
     }
 
     /**

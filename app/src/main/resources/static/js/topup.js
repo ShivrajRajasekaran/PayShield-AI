@@ -82,7 +82,7 @@ function init(page) {
       if (changed(topup)) { reload(true); return; }
       busy(check, false);
       // Neutral on purpose: the provider may have been unreachable, so "no update" is all we know.
-      const text = `No update yet (checked ${istTime.format(new Date())} IST). We’ll keep checking automatically.`;
+      const text = `No update yet (checked ${istTime.format(new Date())} IST). You can check again in a few seconds.`;
       hint.textContent = text;
       announce(text);
     } catch (err) {

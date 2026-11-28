@@ -6,6 +6,7 @@
   <artifactId>app</artifactId>
   <name>PayShield app</name>
   <description>Spring Boot modular monolith: identity, wallet, risk, payment, webhook, reconciliation, support.</description>
+  <properties><mockito.agent>-javaagent:${org.mockito:mockito-core:jar}</mockito.agent></properties>
   <dependencies>
     <dependency><groupId>com.payshield</groupId><artifactId>risk-model</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webmvc</artifactId></dependency>

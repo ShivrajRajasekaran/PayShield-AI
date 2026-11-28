@@ -24,8 +24,7 @@ class ApiFallbackExceptionResolver implements HandlerExceptionResolver {
     @Override
     public @Nullable ModelAndView resolveException(HttpServletRequest request, HttpServletResponse response,
                                                    @Nullable Object handler, Exception ex) {
-        if (handler instanceof HandlerMethod || !(ex instanceof ErrorResponse error)
-                || !request.getRequestURI().startsWith(request.getContextPath() + "/api/")) return null;
+        if (handler instanceof HandlerMethod || !(ex instanceof ErrorResponse error) || !isApi(request)) return null;
         error.getHeaders().forEach((name, values) -> values.forEach(v -> response.addHeader(name, v))); // Allow, Accept
         try {
             Problems.write(response, Problems.forStatus(error.getStatusCode()));
@@ -33,5 +32,11 @@ class ApiFallbackExceptionResolver implements HandlerExceptionResolver {
             throw new UncheckedIOException(e);
         }
         return new ModelAndView();
+    }
+
+    /** Decoded, container-normalised path (as routing and security see it), never the raw URI: "/%61pi/..." is "/api/...". */
+    private static boolean isApi(HttpServletRequest request) {
+        var pathInfo = request.getPathInfo();
+        return (request.getServletPath() + (pathInfo == null ? "" : pathInfo)).startsWith("/api/");
     }
 }

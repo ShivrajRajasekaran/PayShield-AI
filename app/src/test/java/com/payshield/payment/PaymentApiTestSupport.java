@@ -66,9 +66,13 @@ abstract class PaymentApiTestSupport extends IntegrationTestBase {
     }
 
     static void stubLookup(String attemptId, String providerReference, String status, long paise) {
+        stubLookup(attemptId, providerReference, status, paise, "NONE");
+    }
+
+    static void stubLookup(String attemptId, String providerReference, String status, long paise, String recovery) {
         PROVIDER.stubFor(get("/sim/v1/payments/" + attemptId).willReturn(okJson(
             "{\"providerReference\":\"" + providerReference + "\",\"merchantReference\":\"" + attemptId + "\",\"amountPaise\":" + paise
-                + ",\"currency\":\"INR\",\"status\":\"" + status + "\",\"recovery\":\"NONE\"}")));
+                + ",\"currency\":\"INR\",\"status\":\"" + status + "\",\"recovery\":\"" + recovery + "\"}")));
     }
 
     int audits(String attemptId, String action) {

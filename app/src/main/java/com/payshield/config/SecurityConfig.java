@@ -9,7 +9,6 @@ import java.util.LinkedHashMap;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
@@ -19,7 +18,6 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.access.AccessDeniedHandlerImpl;
 import org.springframework.security.web.access.RequestMatcherDelegatingAccessDeniedHandler;
 import org.springframework.security.web.authentication.DelegatingAuthenticationEntryPoint;
-import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
@@ -53,7 +51,8 @@ public class SecurityConfig {
             // registered entry point (pages got 401 instead of the login redirect).
             .exceptionHandling(e -> e
                 .authenticationEntryPoint(DelegatingAuthenticationEntryPoint.builder()
-                    .addEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), api)
+                    .addEntryPointFor((request, response, ex) ->
+                        Problems.write(response, Problems.of(ErrorCode.UNAUTHENTICATED, "Sign in to continue.")), api)
                     .defaultEntryPoint(new LoginUrlAuthenticationEntryPoint("/login"))
                     .build())
                 // Pages: a stale form token (expired session on sign-in/sign-out) goes back to sign-in; other denials stay 403.

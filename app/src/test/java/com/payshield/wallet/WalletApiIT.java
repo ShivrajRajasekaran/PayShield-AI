@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.payshield.support.*;
+import java.net.URI;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
@@ -113,6 +114,11 @@ class WalletApiIT extends IntegrationTestBase {
 
     @Test void unknownApiPathIs404ProblemNot500() throws Exception {
         expectProblem(mvc.perform(get("/api/v1/wallet/nope").with(user(TestUsers.customer()))), 404, "NOT_FOUND");
+    }
+
+    /** "Is this the API?" is decided on the decoded path, as routing and security do: %61 is 'a'. */
+    @Test void percentEncodedUnknownApiPathIs404Problem() throws Exception {
+        expectProblem(mvc.perform(get(URI.create("/%61pi/v1/nope")).with(user(TestUsers.customer()))), 404, "NOT_FOUND");
     }
 
     @Test void unknownPagePathKeepsDefaultErrorHandling() throws Exception {
