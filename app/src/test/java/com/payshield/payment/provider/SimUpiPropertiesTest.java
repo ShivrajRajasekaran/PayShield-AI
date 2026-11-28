@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -48,6 +50,13 @@ class SimUpiPropertiesTest {
 
     @Test void toStringRedactsKey() {
         assertThat(new SimUpiProperties(URL, KEY, null, null).toString()).doesNotContain(KEY).contains("<redacted>").contains(URL.toString());
+    }
+
+    /** A copied-but-unedited .env must fail the startup check rather than run with a published placeholder key. */
+    @Test void envExamplePlaceholderKeyIsRejected() throws Exception {
+        String placeholder = Files.readAllLines(Path.of("../.env.example")).stream().filter(l -> l.startsWith("SIM_API_KEY="))
+            .map(l -> l.substring("SIM_API_KEY=".length())).findFirst().orElseThrow();
+        assertThatIllegalArgumentException().isThrownBy(() -> new SimUpiProperties(URL, placeholder, null, null));
     }
 
     /** Boot's startup failure report prints the value of the offending property when the BindException names one. */
