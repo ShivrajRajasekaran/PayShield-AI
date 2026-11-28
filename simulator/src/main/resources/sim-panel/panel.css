@@ -45,7 +45,7 @@ input[type=range] { padding: 0; border: 0; accent-color: var(--ps-primary); }
 .status.error { color: var(--ps-danger); }
 .status.ok { color: var(--ps-success); }
 
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 8px 0 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 8px 0 0; }
 .metric { border: 1px solid var(--ps-border); border-radius: 10px; padding: 10px 12px; }
 .metric dt { font-size: 13px; color: var(--ps-ink-secondary); }
 .metric dd { margin: 2px 0 0; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }

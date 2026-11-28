@@ -61,6 +61,8 @@
 
   function setConnected(on) {
     $('disconnect').hidden = !on;
+    $('token').disabled = on;
+    $('connect').querySelector('button[type=submit]').disabled = on;
     for (const b of document.querySelectorAll('#inject button')) b.disabled = !on;
   }
 
