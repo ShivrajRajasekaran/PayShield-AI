@@ -2,7 +2,7 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org"
       th:replace="~{fragments/layout :: page(title='Top-up', main=~{::main}, shell='customer')}">
 <body>
-<!--/* v1: pay + status. Task 2.11 inserts the risk card, Task 3.8 the timeline. Which controls show is decided by
+<!--/* Pay (behind Screen 2's health check) + status. Task 3.8 adds the timeline. Which controls show is decided by
        TopupControls; topup.js only reloads when the server's view or provider reference changes. */-->
 <main class="ps-stack" id="topup-page"
       th:attr="data-intent-id=${topup.id},data-view=${topup.view},data-poll=${controls.poll},data-reference=${topup.attempt?.providerReference ?: ''}">
@@ -25,13 +25,64 @@
     </dl>
   </section>
 
-  <section class="ps-card" th:if="${topup.canPay}">
-    <!-- Task 2.11 renders the risk assessment card above this button -->
-    <button type="button" class="btn btn-primary btn-lg w-100" data-testid="pay-button" id="pay-button">
-      <span class="spinner-border spinner-border-sm" aria-hidden="true" hidden></span>
-      <span data-label th:text="|Pay ${topup.amountFormatted}|">Pay ₹500.00</span></button>
+  <!--/* Screen 2 (spec §16): pre-payment health. risk.js fills it from POST /api/v1/topups/{id}/risk; the server's gate
+         (D3) enforces the same rules, so nothing here can be skipped by editing the page. */-->
+  <section class="ps-card ps-risk" th:if="${topup.canPay}" id="risk-card" data-testid="risk-card" data-level="PENDING" aria-busy="true"
+           aria-labelledby="risk-title" th:attr="data-medium-from=${riskBands.mediumFrom()},data-high-from=${riskBands.highFrom()}">
+    <div class="ps-risk-head">
+      <h2 id="risk-title" class="ps-eyebrow mb-0">Payment health</h2>
+      <span id="risk-pill" class="ps-pill ps-pill--neutral" data-testid="risk-pill">
+        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span><i class="bi" aria-hidden="true" hidden></i><span data-label>Checking</span></span>
+    </div>
+
+    <div id="risk-loading" data-testid="risk-loading">
+      <p class="ps-risk-headline">Checking payment health…</p>
+      <p class="ps-risk-sub">We test your connection and the services this payment depends on. It takes a few seconds.</p>
+      <div class="ps-skeleton ps-skeleton--bar"></div>
+      <div class="ps-skeleton ps-skeleton--line"></div>
+      <div class="ps-skeleton ps-skeleton--line ps-skeleton--short"></div>
+    </div>
+
+    <div id="risk-result" hidden>
+      <p id="risk-headline" class="ps-risk-headline" data-testid="risk-headline" tabindex="-1"></p>
+      <p id="risk-subtext" class="ps-risk-sub" data-testid="risk-subtext"></p>
+
+      <div id="risk-gauge-block" class="ps-gauge-block">
+        <div class="ps-row"><span class="ps-gauge-caption">Risk index</span>
+          <span id="risk-index" class="ps-amount ps-gauge-value" data-testid="risk-index"></span></div>
+        <div class="ps-gauge" id="risk-gauge" role="meter" aria-valuemin="0" aria-valuemax="100" aria-label="Risk index"><span class="ps-gauge-fill"></span></div>
+        <div class="ps-gauge-scale" aria-hidden="true"><span>Low</span><span>Medium</span><span>High</span></div>
+      </div>
+      <p id="risk-noscore" class="ps-noscore" data-testid="risk-noscore" hidden><i class="bi bi-dash-circle-dotted" aria-hidden="true"></i><span></span></p>
+
+      <ul id="risk-signals" class="ps-signal-list" aria-label="Health signals" data-testid="risk-signals"></ul>
+
+      <div id="risk-reasons-block" hidden>
+        <h3 class="ps-eyebrow mb-2" id="risk-reasons-title">Why</h3>
+        <ul id="risk-reasons" class="ps-reasons" aria-labelledby="risk-reasons-title" data-testid="risk-reasons"></ul>
+      </div>
+
+      <div id="risk-banner" class="ps-banner" data-testid="risk-banner" hidden><i class="bi" aria-hidden="true"></i><p></p></div>
+
+      <div class="form-check ps-ack" id="risk-ack-row" hidden>
+        <input class="form-check-input" type="checkbox" id="risk-ack" data-testid="risk-ack">
+        <label class="form-check-label" for="risk-ack">I understand confirmation may be delayed, and I won’t pay again for this top-up while it is pending.</label>
+      </div>
+
+      <div class="ps-risk-actions">
+        <button type="button" class="btn btn-primary btn-lg" data-testid="pay-button" id="pay-button" hidden>
+          <span class="spinner-border spinner-border-sm" aria-hidden="true" hidden></span>
+          <span data-label th:text="|Pay ${topup.amountFormatted}|">Pay ₹500.00</span></button>
+        <button type="button" class="btn btn-outline-secondary btn-lg" data-testid="recheck-button" id="recheck-button">
+          <span class="spinner-border spinner-border-sm" aria-hidden="true" hidden></span><span data-label>Recheck</span></button>
+      </div>
+      <p class="ps-countdown" id="risk-countdown" data-testid="risk-countdown"></p>
+      <p class="ps-risk-foot">Assessed by <span id="risk-model" class="ps-ref" data-testid="risk-model"></span> · UPI (simulation) · not a guarantee</p>
+    </div>
   </section>
 
+  <template id="signal-row"><li><span class="ps-signal-name"></span><span class="ps-pill"><i class="bi" aria-hidden="true"></i><span class="ps-signal-value"></span></span></li></template>
+  <template id="reason-badge"><li class="ps-reason"><i class="bi bi-info-circle" aria-hidden="true"></i><span></span></li></template>
   <section class="ps-card ps-stack" th:if="${controls.hold or controls.checkable or topup.view.name() == 'UNDER_REVIEW'}">
     <div th:if="${controls.hold}" class="ps-banner ps-banner--pending" data-testid="hold-banner"><i class="bi bi-shield-exclamation" aria-hidden="true"></i>
       <p>Do not pay again for this top-up until it is resolved.</p></div>

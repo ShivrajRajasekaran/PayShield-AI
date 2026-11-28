@@ -73,6 +73,26 @@ class CustomerPagesIT extends IntegrationTestBase {
            .andExpect(content().string(containsString("Do not retry this top-up yet.")));
     }
 
+    /** Screen 2 shell: loading state first, the pay button lives inside the risk card, bands come from configuration. */
+    @Test void payableTopupRendersTheRiskCardShellWithLoadingStateBandsAndTemplates() throws Exception {
+        UUID c = fx.customer("CUSTOMER"); UUID w = fx.wallet(c, 0); UUID i = fx.intent(c, w, 50_000, "OPEN");
+        mvc.perform(get("/topups/{id}", i).with(user(TestUsers.customer(c))))
+           .andExpect(status().isOk())
+           .andExpect(content().string(containsString("data-testid=\"risk-card\"")))
+           .andExpect(content().string(containsString("data-medium-from=\"10\"")))
+           .andExpect(content().string(containsString("data-high-from=\"30\"")))
+           .andExpect(content().string(containsString("Checking payment health")))
+           .andExpect(content().string(containsString("id=\"risk-ack\"")))
+           .andExpect(content().string(containsString("data-testid=\"recheck-button\"")))
+           .andExpect(content().string(containsString("<template id=\"signal-row\">")))
+           .andExpect(content().string(containsString("<template id=\"reason-badge\">")))
+           .andExpect(content().string(containsString("/js/topup.js")))
+           .andExpect(cspClean());
+        fx.attempt(i, w, 50_000, "PENDING", "NOT_CREDITED");
+        mvc.perform(get("/topups/{id}", i).with(user(TestUsers.customer(c))))
+           .andExpect(content().string(not(containsString("data-testid=\"risk-card\""))));
+    }
+
     @Test void verifyingTopupOffersStatusCheckAndReferenceAndItsMessageWarnsAgainstRetrying() throws Exception {
         UUID c = fx.customer("CUSTOMER"); UUID w = fx.wallet(c, 0); UUID i = fx.intent(c, w, 50_000, "PAYING");
         UUID a = fx.attempt(i, w, 50_000, "UNKNOWN", "NOT_CREDITED");

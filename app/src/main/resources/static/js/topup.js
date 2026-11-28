@@ -2,6 +2,7 @@
 // provider reference differs from the rendered page, the page reloads, so this script never claims a status of its own.
 import { api, newIdempotencyKey } from './api.js';
 import { announce, busy, hideError, isBusy, showError } from './ui.js';
+import { createRiskCard } from './risk.js';
 
 const page = document.getElementById('topup-page');
 if (page) init(page);
@@ -52,18 +53,24 @@ function init(page) {
     reload(false);
   };
 
+  // Screen 2: Pay lives inside the health card, which decides when it is usable; the server's gate has the last word.
+  const risk = createRiskCard({ intentId });
+  risk?.assess();
+  const GATE_CODES = new Set(['RISK_ASSESSMENT_REQUIRED', 'RISK_ASSESSMENT_EXPIRED', 'ACKNOWLEDGEMENT_REQUIRED', 'HARD_OUTAGE']);
   const pay = document.getElementById('pay-button');
   pay?.addEventListener('click', async () => {
-    if (isBusy(pay)) return;
+    if (isBusy(pay) || (risk && !risk.canPay())) return;
     hideError(pageError);
-    busy(pay, true);
+    risk ? risk.setBusy(true) : busy(pay, true);
     announce('Sending your payment request.');
     try {
-      await api(`${url}/pay`, { method: 'POST', body: { acknowledgeRisk: false }, idempotencyKey: payKey });
+      await api(`${url}/pay`, { method: 'POST', body: { acknowledgeRisk: risk?.acknowledged() ?? false }, idempotencyKey: payKey });
       reload(true);
     } catch (err) {
       if (err.code === 'INTENT_NOT_PAYABLE') { reload(true); return; } // state moved on (expired, already paying)
-      busy(pay, false);
+      risk ? risk.setBusy(false) : busy(pay, false);
+      // The gate refused (expired check, outage, missing acknowledgement): nothing was sent; show why and re-assess.
+      if (GATE_CODES.has(err.code) && risk) { risk.assess({ note: err.message }); return; }
       // One live attempt per intent (DB-enforced), so a retry continues this top-up instead of paying twice.
       showError(pageError, err.code === 'NETWORK' ? `${err.message} Trying again is safe: it continues this same top-up.` : err.message);
     }
