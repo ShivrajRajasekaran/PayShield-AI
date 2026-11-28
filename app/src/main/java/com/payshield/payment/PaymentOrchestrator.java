@@ -6,6 +6,8 @@ import com.payshield.common.error.ErrorCode;
 import com.payshield.common.error.PayShieldException;
 import com.payshield.payment.provider.PaymentProvider;
 import com.payshield.payment.provider.ProviderPaymentRequest;
+import com.payshield.risk.Gate;
+import com.payshield.risk.RiskService;
 import java.time.Clock;
 import java.util.Map;
 import java.util.UUID;
@@ -23,35 +25,36 @@ public class PaymentOrchestrator {
 
     private final TopupIntentRepository intents; private final PaymentAttemptRepository attempts; private final PaymentProvider provider;
     private final PaymentStateService state; private final PaymentSettlement settlement; private final PaymentProperties props;
-    private final TransactionTemplate tx; private final AuditLog audit; private final Clock clock;
+    private final TransactionTemplate tx; private final AuditLog audit; private final Clock clock; private final RiskService risk;
 
     PaymentOrchestrator(TopupIntentRepository intents, PaymentAttemptRepository attempts, PaymentProvider provider, PaymentStateService state,
-                        PaymentSettlement settlement, PaymentProperties props, TransactionTemplate tx, AuditLog audit, Clock clock) {
+                        PaymentSettlement settlement, PaymentProperties props, TransactionTemplate tx, AuditLog audit, Clock clock, RiskService risk) {
         this.intents = intents; this.attempts = attempts; this.provider = provider; this.state = state; this.settlement = settlement;
-        this.props = props; this.tx = tx; this.audit = audit; this.clock = clock;
+        this.props = props; this.tx = tx; this.audit = audit; this.clock = clock; this.risk = risk;
     }
 
     /**
      * Never call inside a transaction: performs HTTP.
      *
-     * @param acknowledgeRisk the customer's acknowledgement of a risk warning; read by the risk gate (Task 2.9), unused in Week 1
-     * @throws PayShieldException NOT_FOUND for an unknown or foreign intent; INTENT_NOT_PAYABLE when it is expired/closed
+     * @param acknowledgeRisk the customer's acknowledgement of a HIGH/UNKNOWN risk warning (D3 graduated consent)
+     * @throws PayShieldException NOT_FOUND for an unknown or foreign intent; INTENT_NOT_PAYABLE when it is expired/closed;
+     *                            RISK_ASSESSMENT_REQUIRED / _EXPIRED, ACKNOWLEDGEMENT_REQUIRED, HARD_OUTAGE from the risk gate
      */
     public void pay(UUID customerId, UUID intentId, boolean acknowledgeRisk) {
-        var prepared = tx.execute(s -> prepare(customerId, intentId));
+        var prepared = tx.execute(s -> prepare(customerId, intentId, acknowledgeRisk));
         if (!prepared.initiate()) return;                       // concurrent/repeat click: the live attempt stands as it is
         var a = prepared.attempt();
         var result = provider.initiate(new ProviderPaymentRequest(a.getId().toString(), a.getAmountPaise(), a.getCurrency()), a.getIdempotencyKey());
         if (state.recordInitiation(a.getId(), result)) settlement.creditSafely(a.getId());
     }
 
-    private Prepared prepare(UUID customerId, UUID intentId) {
+    private Prepared prepare(UUID customerId, UUID intentId, boolean acknowledgeRisk) {
         var intent = intents.findByIdAndCustomerIdForUpdate(intentId, customerId).orElseThrow(PayShieldException::notFound);
         var live = attempts.findLiveByIntentId(intentId);
         if (live.isPresent()) return new Prepared(live.get(), false);
         var now = clock.instant();
         if (!intent.isPayable(now)) throw new PayShieldException(ErrorCode.INTENT_NOT_PAYABLE, "This top-up can no longer be paid.");
-        UUID assessmentId = null;                               // Week 1 has no risk gate; Task 2.9 supplies the assessment
+        UUID assessmentId = riskGate(customerId, intentId, acknowledgeRisk, now);
         var start = PaymentAttempt.start(intent, assessmentId, provider.name(), now);
         // Lease for the first send (a re-send waits for it) and due-sweep safety net if we die before recording the answer.
         start.scheduleCheck(now.plus(props.notFoundGrace()));
@@ -59,5 +62,25 @@ public class PaymentOrchestrator {
         intent.markPaying(now);
         audit.record("payment_attempt", attempt.getId(), Actor.customer(customerId), "ATTEMPT_CREATED", Map.of("intentId", intentId.toString()));
         return new Prepared(attempt, true);
+    }
+
+    /**
+     * D3 gate, evaluated under the intent lock and AFTER the live-attempt short-circuit (a repeat click joins the in-flight
+     * attempt and is never re-gated). Hard availability is revalidated now, not trusted from the assessment.
+     */
+    private UUID riskGate(UUID customerId, UUID intentId, boolean acknowledgeRisk, java.time.Instant now) {
+        var assessment = risk.latest(intentId)
+            .orElseThrow(() -> new PayShieldException(ErrorCode.RISK_ASSESSMENT_REQUIRED, "Check payment health before paying."));
+        if (assessment.expiredAt(now))
+            throw new PayShieldException(ErrorCode.RISK_ASSESSMENT_EXPIRED, "The payment health check expired. Rechecking now.");
+        if (assessment.gate() == Gate.BLOCKED || risk.hardOutageNow())
+            throw new PayShieldException(ErrorCode.HARD_OUTAGE, "Payments are temporarily unavailable. Nothing has been charged; please recheck shortly.");
+        if (assessment.gate() == Gate.ACKNOWLEDGE_TO_CONTINUE) {
+            if (!acknowledgeRisk) throw new PayShieldException(ErrorCode.ACKNOWLEDGEMENT_REQUIRED, "Confirm you understand the payment may be delayed.");
+            if (risk.acknowledge(assessment.id()))
+                audit.record("topup_intent", intentId, Actor.customer(customerId), "RISK_ACKNOWLEDGED",
+                             Map.of("assessmentId", assessment.id().toString(), "level", assessment.level().name()));
+        }
+        return assessment.id();
     }
 }

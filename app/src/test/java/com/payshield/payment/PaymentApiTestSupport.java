@@ -33,7 +33,13 @@ abstract class PaymentApiTestSupport extends IntegrationTestBase {
 
     ResultActions pay(String intentId) throws Exception { return pay(customer, intentId); }
 
+    /**
+     * Pays past the D3 risk gate with a fresh LOW assessment (gate behaviour itself is PaymentGateIT's subject). Unknown
+     * intent ids get none, so ownership/404 behaviour is unchanged.
+     */
     ResultActions pay(UUID who, String intentId) throws Exception {
+        if (jdbc.sql("select count(*) from topup_intents where id = ?::uuid").param(intentId).query(Integer.class).single() == 1)
+            fx.assessment(UUID.fromString(intentId), "LOW", false, clock.instant());
         return mvc.perform(post("/api/v1/topups/{id}/pay", intentId).with(user(TestUsers.customer(who))).with(csrf())
             .header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON).content("{\"acknowledgeRisk\":false}"));
     }

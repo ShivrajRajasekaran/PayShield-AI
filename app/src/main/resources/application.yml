@@ -34,3 +34,13 @@ payshield:
     api-key: ${SIM_API_KEY:}
     connect-timeout: 1s
     read-timeout: 3s
+  risk:
+    assessment-ttl: 30s
+    telemetry-stale-after: 15s
+    recheck-cooldown: 5s
+    inference-budget: 250ms          # then the rules-v1 fallback
+    # Re-tuned on the VALIDATION split (docs/evaluation-results.md): index = calibrated delay probability x 100
+    bands: { medium-from: 10, high-from: 30 }
+    hard-outage: { consecutive-failures: 3, error-rate: 0.5, window: 60s }
+    probe-interval: 5s
+    model-location: classpath:models/risk-lr-v1/

@@ -75,6 +75,17 @@ public final class Fixtures {
         return new Graph(customerId, walletId, i, attempt(i, walletId, amountPaise, "SUCCEEDED", "NOT_CREDITED"));
     }
 
+    /** A risk assessment valid for 30 s from {@code createdAt}; UNKNOWN and hard-outage rows carry no score (schema rule). */
+    public UUID assessment(UUID intentId, String level, boolean hardOutage, Instant createdAt) {
+        var id = UUID.randomUUID();
+        jdbc.sql("""
+            insert into risk_assessments(id,intent_id,features_json,score,level,hard_outage,reason_codes,model_version,telemetry_complete,created_at,expires_at)
+            values (?,?,'{}'::jsonb,?,?,?,'','test',true,?,?)""")
+            .params(id, intentId, "UNKNOWN".equals(level) || hardOutage ? null : 50, level, hardOutage,
+                    java.sql.Timestamp.from(createdAt), java.sql.Timestamp.from(createdAt.plusSeconds(30))).update();
+        return id;
+    }
+
     public long balance(UUID walletId) {
         return jdbc.sql("select balance_paise from wallets where id = ?").param(walletId).query(Long.class).single();
     }
