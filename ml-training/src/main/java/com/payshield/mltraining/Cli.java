@@ -5,6 +5,9 @@ import com.payshield.mltraining.dataset.DatasetGenerator;
 import com.payshield.mltraining.dataset.Example;
 import com.payshield.mltraining.dataset.Splits;
 import com.payshield.mltraining.dataset.Splitter;
+import com.payshield.mltraining.train.Trainer;
+import com.payshield.riskmodel.artifact.ModelArtifacts;
+import com.payshield.riskmodel.artifact.ModelLoadException;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
@@ -17,18 +20,26 @@ import java.util.Map;
 import tools.jackson.databind.json.JsonMapper;
 
 public final class Cli {
-    static final String USAGE = "usage: generate [--seed=42] [--days=14] [--out=ml-training/out]   (train | evaluate | benchmark: later tasks)";
+    static final String USAGE = """
+        usage: generate [--seed=42] [--days=14] [--out=ml-training/out]
+               train    [--seed=42] [--days=14] [--version=risk-lr-v1] [--out=app/src/main/resources/models/risk-lr-v1]
+               evaluate [--seed=42] [--days=14] [--model=app/src/main/resources/models/risk-lr-v1] [--report=docs/evaluation-results.md]""";
     static final Duration PURGE = Duration.ofHours(1);
+    private static final Map<String, Map<String, String>> DEFAULTS = Map.of(
+        "generate", Map.of("seed", "42", "days", "14", "out", "ml-training/out"),
+        "train", Map.of("seed", "42", "days", "14", "version", "risk-lr-v1", "out", "app/src/main/resources/models/risk-lr-v1"),
+        "evaluate", Map.of("seed", "42", "days", "14", "model", "app/src/main/resources/models/risk-lr-v1", "report", "docs/evaluation-results.md"));
     private Cli() {}
 
     public static void main(String[] args) {
+        java.util.logging.Logger.getLogger("org.tribuo").setLevel(java.util.logging.Level.WARNING);   // per-iteration SGD loss lines
         int code = run(args, System.out);
         if (code != 0) System.exit(code);
     }
 
     static int run(String[] args, PrintStream out) {
-        if (args.length == 0 || !args[0].equals("generate")) { out.println(USAGE); return 2; }
-        Map<String, String> opts = new HashMap<>(Map.of("seed", "42", "days", "14", "out", "ml-training/out"));
+        if (args.length == 0 || !DEFAULTS.containsKey(args[0])) { out.println(USAGE); return 2; }
+        Map<String, String> opts = new HashMap<>(DEFAULTS.get(args[0]));
         for (int i = 1; i < args.length; i++) {
             String a = args[i];
             int eq = a.indexOf('=');
@@ -39,16 +50,42 @@ public final class Cli {
         try { seed = Long.parseLong(opts.get("seed")); days = Integer.parseInt(opts.get("days")); }
         catch (NumberFormatException e) { out.println(USAGE); return 2; }
         if (days < 1 || days > 90) { out.println("--days must be 1..90\n" + USAGE); return 2; }
-        try { generate(seed, days, Path.of(opts.get("out")), out); return 0; }
-        catch (IOException e) { out.println("could not write the dataset: " + e.getMessage()); return 1; }
+
+        var cfg = DatasetGenerator.Config.defaults(seed).withHorizon(Duration.ofDays(days));
+        try {
+            switch (args[0]) {
+                case "generate" -> generate(cfg, days, Path.of(opts.get("out")), out);
+                case "train" -> {
+                    var r = new Trainer().train(split(cfg), opts.get("version"), cfg);
+                    ModelArtifacts.write(Path.of(opts.get("out")), r.model(), r.manifest());
+                    out.println("wrote " + Path.of(opts.get("out")).toAbsolutePath());
+                    out.println("validation " + r.validation());
+                    out.println("test       " + r.test());
+                }
+                default -> {
+                    Evaluation.write(Path.of(opts.get("report")), Evaluation.run(seed, days, Path.of(opts.get("model")), split(cfg)));
+                    out.println("wrote " + Path.of(opts.get("report")).toAbsolutePath());
+                }
+            }
+            return 0;
+        } catch (IOException | ModelLoadException e) {
+            out.println(args[0] + " failed: " + e.getMessage());
+            return 1;
+        }
     }
 
     /** Splits the horizon 9 : 2 : 3 (train : validation : test), i.e. days 1–9, 10–11, 12–14 for the default 14 days. */
-    static void generate(long seed, int days, Path dir, PrintStream out) throws IOException {
-        var cfg = DatasetGenerator.Config.defaults(seed).withHorizon(Duration.ofDays(days));
+    static Splits split(DatasetGenerator.Config cfg) {
+        return split(new DatasetGenerator().generate(cfg), cfg);
+    }
+    private static Splits split(List<Example> data, DatasetGenerator.Config cfg) {
+        return Splitter.split(data, cfg.start(), cfg.horizon().multipliedBy(9).dividedBy(14), cfg.horizon().multipliedBy(2).dividedBy(14), PURGE);
+    }
+
+    static void generate(DatasetGenerator.Config cfg, int days, Path dir, PrintStream out) throws IOException {
         var data = new DatasetGenerator().generate(cfg);
+        Splits s = split(data, cfg);
         Duration train = cfg.horizon().multipliedBy(9).dividedBy(14), validation = cfg.horizon().multipliedBy(2).dividedBy(14);
-        Splits s = Splitter.split(data, cfg.start(), train, validation, PURGE);
 
         Files.createDirectories(dir);
         CsvWriter.write(dir.resolve("train.csv"), s.train());
@@ -59,7 +96,7 @@ public final class Cli {
         splits.put("train", summary(s.train())); splits.put("validation", summary(s.validation())); splits.put("test", summary(s.test()));
         var manifest = new LinkedHashMap<String, Object>();
         manifest.put("dataset", "payshield-synthetic-v1");
-        manifest.put("seed", seed);
+        manifest.put("seed", cfg.seed());
         manifest.put("start", cfg.start().toString());
         manifest.put("horizon", cfg.horizon().toString());
         manifest.put("validationStart", cfg.start().plus(train).toString());
@@ -75,7 +112,7 @@ public final class Cli {
         manifest.put("splits", splits);
         JsonMapper.builder().build().writerWithDefaultPrettyPrinter().writeValue(dir.resolve("manifest.json").toFile(), manifest);
 
-        out.printf("generated %d payments (seed %d, %d days) -> %s%n", data.size(), seed, days, dir.toAbsolutePath());
+        out.printf("generated %d payments (seed %d, %d days) -> %s%n", data.size(), cfg.seed(), days, dir.toAbsolutePath());
         splits.forEach((name, sum) -> out.printf("  %-10s %s%n", name, sum));
         out.printf("  dropped    %d in purge gaps, %d spanning an earlier split's incident%n", s.droppedInPurge(), s.droppedSpanningEpisode());
     }

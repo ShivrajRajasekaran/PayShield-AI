@@ -35,6 +35,24 @@ class CliTest {
         assertThat(console.toString(StandardCharsets.UTF_8)).contains("train").contains("validation").contains("test");
     }
 
+    @Test void trainWritesALoadableArtifactAndEvaluateReportsHeldOutMetricsFromIt() throws Exception {
+        Path model = out.resolve("model"), report = out.resolve("eval.md");
+        assertThat(run("train", "--seed=42", "--days=4", "--version=risk-lr-cli", "--out=" + model)).isZero();
+        assertThat(com.payshield.riskmodel.tribuo.TribuoRiskPredictor.load(model).version()).isEqualTo("risk-lr-cli");
+
+        assertThat(run("evaluate", "--seed=42", "--days=4", "--model=" + model, "--report=" + report)).isZero();
+        assertThat(Files.readString(report)).contains("Synthetic simulator data: establishes prototype behaviour, not real-world UPI accuracy.")
+            .contains("risk-lr-cli").contains("rules-v1").contains("PR-AUC").contains("Brier").contains("p95").contains("Validation threshold table");
+    }
+
+    @Test void evaluateWithATamperedModelFailsLoudly() throws Exception {
+        Path model = out.resolve("model");
+        assertThat(run("train", "--seed=42", "--days=4", "--out=" + model)).isZero();
+        Files.write(model.resolve("model.tribuo"), new byte[]{9}, java.nio.file.StandardOpenOption.APPEND);
+        assertThat(run("evaluate", "--seed=42", "--days=4", "--model=" + model, "--report=" + out.resolve("x.md"))).isEqualTo(1);
+        assertThat(console.toString(StandardCharsets.UTF_8)).contains("checksum");
+    }
+
     @Test void unknownCommandsAndBadOptionsPrintUsageAndFail() {
         assertThat(run("frobnicate")).isEqualTo(2);
         assertThat(run("generate", "--days=0")).isEqualTo(2);
