@@ -28,11 +28,16 @@ public final class Fixtures {
     }
 
     public UUID intent(UUID customerId, UUID walletId, long amountPaise, String status) {
+        return intent(customerId, walletId, amountPaise, status, null, "0".repeat(64));
+    }
+
+    /** @param idempotencyKey {@code null} uses the intent id */
+    public UUID intent(UUID customerId, UUID walletId, long amountPaise, String status, String idempotencyKey, String requestHash) {
         var id = UUID.randomUUID();
         jdbc.sql("""
             insert into topup_intents(id,customer_id,wallet_id,amount_paise,currency,idempotency_key,request_hash,status,expires_at)
             values (?,?,?,?,'INR',?,?,?,?)""")
-            .params(id, customerId, walletId, amountPaise, id.toString(), "0".repeat(64), status,
+            .params(id, customerId, walletId, amountPaise, idempotencyKey == null ? id.toString() : idempotencyKey, requestHash, status,
                     Timestamp.from(Instant.now().plus(15, ChronoUnit.MINUTES))).update();
         return id;
     }

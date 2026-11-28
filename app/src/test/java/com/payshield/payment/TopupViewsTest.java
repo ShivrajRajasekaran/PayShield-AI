@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.payshield.payment.state.CustomerView;
 import com.payshield.payment.state.ProviderStatus;
+import com.payshield.payment.state.RecoveryStatus;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -12,6 +13,13 @@ import org.junit.jupiter.api.Test;
 
 class TopupViewsTest {
     static final Instant T0 = Instant.parse("2026-01-01T10:00:00Z"), EXPIRY = T0.plus(Duration.ofMinutes(15));
+
+    static PaymentAttempt failed(TopupIntent i, RecoveryStatus recovery) {
+        var a = PaymentAttempt.start(i, null, "simupi", T0);
+        a.rejected(T0);
+        a.setRecovery(recovery, T0);
+        return a;
+    }
 
     static TopupIntent intent() { return TopupIntent.open(UUID.randomUUID(), UUID.randomUUID(), 50_000, "idem-key-1234", "0".repeat(64), T0, EXPIRY); }
 
@@ -50,5 +58,46 @@ class TopupViewsTest {
         var v = TopupViews.of(i, a, T0.plusSeconds(1));
         assertThat(v.view()).isEqualTo(CustomerView.VERIFYING);
         assertThat(v.canPay()).isFalse();
+    }
+
+    /** Reachable: a late SUCCEEDED for a FAILED attempt is a CONFLICT that escalates after the intent was reopened. */
+    @Test void escalatedFailedAttemptIsUnderReviewAndBlocksPaying() {
+        var i = intent();
+        var v = TopupViews.of(i, failed(i, RecoveryStatus.ESCALATED), T0.plusSeconds(1));
+        assertThat(v.view()).isEqualTo(CustomerView.UNDER_REVIEW);
+        assertThat(v.canPay()).isFalse();
+    }
+
+    @Test void refundPendingFailedAttemptBlocksPaying() {
+        var i = intent();
+        var v = TopupViews.of(i, failed(i, RecoveryStatus.REFUND_PENDING), T0.plusSeconds(1));
+        assertThat(v.view()).isEqualTo(CustomerView.REFUND_PENDING);
+        assertThat(v.canPay()).isFalse();
+    }
+
+    /** Expiry must not hide money that is still being returned. */
+    @Test void expiryDoesNotMaskARefundInProgress() {
+        var i = intent();
+        var a = failed(i, RecoveryStatus.REFUND_PENDING);
+        i.expire(EXPIRY);
+        var v = TopupViews.of(i, a, EXPIRY);
+        assertThat(v.view()).isEqualTo(CustomerView.REFUND_PENDING);
+        assertThat(v.canPay()).isFalse();
+    }
+
+    @Test void expiredIntentWithACleanlyFailedAttemptShowsExpired() {
+        var i = intent();
+        var a = failed(i, RecoveryStatus.NONE);
+        i.expire(EXPIRY);
+        var v = TopupViews.of(i, a, EXPIRY);
+        assertThat(v.view()).isEqualTo(CustomerView.EXPIRED);
+        assertThat(v.canPay()).isFalse();
+    }
+
+    @Test void openIntentWithACleanlyFailedAttemptShowsFailedAndMayRetry() {
+        var i = intent();
+        var v = TopupViews.of(i, failed(i, RecoveryStatus.NONE), T0.plusSeconds(1));
+        assertThat(v.view()).isEqualTo(CustomerView.FAILED);
+        assertThat(v.canPay()).isTrue();
     }
 }

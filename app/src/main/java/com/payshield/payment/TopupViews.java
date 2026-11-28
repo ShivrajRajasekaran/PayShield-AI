@@ -3,6 +3,7 @@ package com.payshield.payment;
 import com.payshield.common.money.Money;
 import com.payshield.payment.state.CustomerView;
 import com.payshield.payment.state.ProviderStatus;
+import com.payshield.payment.state.RecoveryStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
@@ -23,13 +24,18 @@ public final class TopupViews {
                             Instant createdAt, Instant expiresAt, CustomerView view, String message, boolean canPay, AttemptView attempt) {}
 
     /**
-     * An unpaid intent past its expiry shows EXPIRED even before the sweeper flips its status, so "Ready to pay" is
-     * never shown next to {@code canPay = false}.
+     * Only a cleanly failed attempt (FAILED, no recovery under way) frees the intent: it may be paid again, and expiry
+     * may hide it. Any other attempt keeps its own view, so EXPIRED never masks money at risk (refund pending, review...).
+     * An OPEN intent past expiry shows EXPIRED before the sweeper flips its status.
+     * Only the latest attempt is considered; Week-3 reconciliation must block paying if ANY attempt on the intent is
+     * ESCALATED/REFUND_PENDING.
      */
     public static TopupView of(TopupIntent i, PaymentAttempt latest, Instant now) {
-        CustomerView view = i.getStatus() == IntentStatus.EXPIRED || (latest == null && !i.isPayable(now)) ? CustomerView.EXPIRED
-            : latest == null ? CustomerView.AWAITING_PAYMENT : latest.view();
-        boolean canPay = i.isPayable(now) && (latest == null || latest.getProviderStatus() == ProviderStatus.FAILED);
+        boolean freed = latest == null
+            || (latest.getProviderStatus() == ProviderStatus.FAILED && latest.getRecoveryStatus() == RecoveryStatus.NONE);
+        boolean expired = i.getStatus() == IntentStatus.EXPIRED || (i.getStatus() == IntentStatus.OPEN && !i.isPayable(now));
+        CustomerView view = freed && expired ? CustomerView.EXPIRED : latest == null ? CustomerView.AWAITING_PAYMENT : latest.view();
+        boolean canPay = freed && i.isPayable(now);
         return new TopupView(i.getId(), i.getAmountPaise(), Money.toRupees(i.getAmountPaise()), Money.formatInr(i.getAmountPaise()),
                              i.getCurrency(), i.getStatus().name(), i.getCreatedAt(), i.getExpiresAt(), view, view.message, canPay,
                              latest == null ? null : AttemptView.of(latest));

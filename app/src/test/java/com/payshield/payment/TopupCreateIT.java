@@ -1,6 +1,7 @@
 package com.payshield.payment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -8,20 +9,24 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.jayway.jsonpath.JsonPath;
+import com.payshield.common.error.ErrorCode;
+import com.payshield.common.error.PayShieldException;
 import com.payshield.support.*;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.*;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @IntegrationTest
 class TopupCreateIT {
     static final String BODY = "{\"amountPaise\":50000,\"currency\":\"INR\"}";
 
-    @Autowired MockMvc mvc; @Autowired JdbcClient jdbc;
+    @Autowired MockMvc mvc; @Autowired JdbcClient jdbc; @Autowired TopupService topups; @Autowired TransactionTemplate tx;
     Fixtures fx; UUID customer; UUID wallet;
 
     @BeforeEach void setUp() { fx = new Fixtures(jdbc); customer = fx.customer("CUSTOMER"); wallet = fx.wallet(customer, 0); }
@@ -147,7 +152,7 @@ class TopupCreateIT {
 
     @Test void invalidBodiesAre400ProblemsNot500() throws Exception {
         for (String body : List.of("", "{}", "{\"currency\":\"INR\"}", "{\"amountPaise\":null,\"currency\":\"INR\"}",
-                                   "{\"amountPaise\":50000}", "{\"amountPaise\":\"abc\",\"currency\":\"INR\"}",
+                                   "{\"amountPaise\":50000}", "{\"amountPaise\":\"abc\",\"currency\":\"INR\"}", "{\"amountPaise\":\"50000\",\"currency\":\"INR\"}",
                                    "{\"amountPaise\":500.5,\"currency\":\"INR\"}", "{\"amountPaise\":99999999999999999999,\"currency\":\"INR\"}", "not json"))
             create(UUID.randomUUID().toString(), body).andExpect(status().isBadRequest())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
@@ -155,6 +160,41 @@ class TopupCreateIT {
                 .andExpect(content().string(not(containsString("abc"))))
                 .andExpect(content().string(not(containsString("Exception"))));
         assertThat(intentCount(customer)).isZero();
+    }
+
+    /** Deterministic version of the race: the row appears between the pre-check and the insert. */
+    @Test void insertPathReplaysTheRowThatWonTheRace() {
+        String key = UUID.randomUUID().toString(), hash = IdempotencyKeys.sha256("v1|50000|INR");
+        UUID existing = fx.intent(customer, wallet, 50_000, "OPEN", key, hash);
+        var result = topups.insertOrReplay(customer, key, 50_000, hash);
+        assertThat(result.created()).isFalse();
+        assertThat(result.view().id()).isEqualTo(existing);
+        assertThatThrownBy(() -> topups.insertOrReplay(customer, key, 60_000, IdempotencyKeys.sha256("v1|60000|INR")))
+            .isInstanceOfSatisfying(PayShieldException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.IDEMPOTENCY_KEY_REUSED));
+        assertThat(intentCount(customer)).isEqualTo(1);
+    }
+
+    /** Only the idempotency unique index means "someone else won"; any other violation is a real error. */
+    @Test void insertPathRethrowsOtherIntegrityViolations() {
+        String key = UUID.randomUUID().toString();
+        fx.intent(customer, wallet, 50_000, "OPEN", key, IdempotencyKeys.sha256("v1|50000|INR"));
+        assertThatThrownBy(() -> topups.insertOrReplay(customer, key, 50_000, "NOT-A-LOWERCASE-HEX-HASH"))   // ck_topup_intents_request_hash
+            .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    /** A duplicate-key insert would abort the caller's PostgreSQL transaction, so the replay could never run. */
+    @Test void createRefusesToRunInsideAnOuterTransaction() {
+        assertThatThrownBy(() -> tx.executeWithoutResult(s -> topups.create(customer, UUID.randomUUID().toString(), 50_000, "INR")))
+            .isInstanceOf(IllegalStateException.class).hasMessageContaining("outer transaction");
+        assertThat(intentCount(customer)).isZero();
+    }
+
+    /** A limit change must not turn a legitimate retry of an already-created intent into a 422. */
+    @Test void replayIsNotRangeCheckedAgainstCurrentLimits() throws Exception {
+        String key = UUID.randomUUID().toString();
+        UUID existing = fx.intent(customer, wallet, 2_000_000, "OPEN", key, IdempotencyKeys.sha256("v1|2000000|INR"));
+        create(key, "{\"amountPaise\":2000000,\"currency\":\"INR\"}").andExpect(status().isOk())
+            .andExpect(jsonPath("$.id").value(existing.toString()));
     }
 
     @Test void nonOwnerGets404() throws Exception {
