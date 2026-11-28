@@ -7,10 +7,12 @@ const page = document.getElementById('topup-page');
 if (page) init(page);
 
 function init(page) {
-  const { intentId, view, reference, poll: pollMode } = page.dataset;
+  const { intentId, view, poll: pollMode } = page.dataset;
+  // th:attr omits an empty attribute, so "no reference yet" (e.g. initiation timed out) arrives as undefined.
+  const reference = page.dataset.reference ?? '';
   const url = `/api/v1/topups/${encodeURIComponent(intentId)}`;
   const pageError = document.getElementById('page-error');
-  const RELOADED = 'ps-topup-reloaded';
+  const RELOADED = 'ps-topup-reloaded', AUTO_RELOAD = 'ps-topup-auto-reload';
   const payKey = newIdempotencyKey(); // a retried Pay click joins the same attempt server-side
   const istTime = new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Kolkata' });
 
@@ -33,7 +35,22 @@ function init(page) {
     try { sessionStorage.setItem(RELOADED, JSON.stringify({ id: intentId, byUser })); } catch { /* ignore */ }
     location.reload();
   };
-  const changed = (topup) => topup.view !== view || (topup.attempt?.providerReference ?? '') !== reference;
+  // Meaningful changes only: a new view, or a reference the server now has that this page does not show.
+  const changed = (topup) => {
+    const serverRef = topup.attempt?.providerReference ?? '';
+    return topup.view !== view || (serverRef !== '' && serverRef !== reference);
+  };
+  // Loop guard: never auto-reload twice within 10 s; keep polling instead (a later poll reloads once the window passes).
+  const autoReloadedRecently = () => {
+    try {
+      const last = JSON.parse(sessionStorage.getItem(AUTO_RELOAD) ?? 'null');
+      return last?.id === intentId && Date.now() - last.at < 10000;
+    } catch { return false; }
+  };
+  const autoReload = () => {
+    try { sessionStorage.setItem(AUTO_RELOAD, JSON.stringify({ id: intentId, at: Date.now() })); } catch { /* ignore */ }
+    reload(false);
+  };
 
   const pay = document.getElementById('pay-button');
   pay?.addEventListener('click', async () => {
@@ -105,7 +122,7 @@ function init(page) {
     inFlight = true;
     try {
       const topup = await api(url);
-      if (changed(topup)) { stopped = true; reload(false); return; }
+      if (changed(topup) && !autoReloadedRecently()) { stopped = true; autoReload(); return; }
       if (failing) { failing = false; hideError(pageError); }
     } catch (err) {
       if (err.status === 404) { stopped = true; return; }

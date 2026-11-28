@@ -88,6 +88,23 @@ class CustomerPagesIT extends IntegrationTestBase {
            .andExpect(cspClean());
     }
 
+    /**
+     * Initiation timed out: VERIFYING with no provider reference yet. th:attr drops an empty attribute, so the page has
+     * NO data-reference; topup.js must treat a missing reference as "" (else every poll reloads the page).
+     */
+    @Test void verifyingWithoutProviderReferenceRendersNoReferenceAttribute() throws Exception {
+        UUID c = fx.customer("CUSTOMER"); UUID w = fx.wallet(c, 0); UUID i = fx.intent(c, w, 50_000, "PAYING");
+        UUID a = fx.attempt(i, w, 50_000, "UNKNOWN", "NOT_CREDITED");
+        jdbc.sql("update payment_attempts set provider_reference = null where id = ?").param(a).update();
+        topupPage(c, i)
+           .andExpect(content().string(containsString("data-view=\"VERIFYING\"")))
+           .andExpect(content().string(containsString("Not assigned yet")))
+           .andExpect(content().string(containsString("data-poll=\"FAST\"")))
+           .andExpect(content().string(containsString("data-testid=\"check-status\"")))
+           .andExpect(content().string(not(containsString("data-reference"))))
+           .andExpect(content().string(not(containsString("data-copy"))));
+    }
+
     @Test void pendingAndPaidCreditPendingOfferStatusCheckWithTheHoldBanner() throws Exception {
         UUID c = fx.customer("CUSTOMER"); UUID w = fx.wallet(c, 0);
         UUID pending = fx.intent(c, w, 50_000, "PAYING");
