@@ -6,11 +6,9 @@ import com.payshield.simulator.ledger.SimPaymentStore.CreateResult;
 import com.payshield.simulator.scenario.Scenario;
 import com.payshield.simulator.scenario.ScenarioEngine;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
-import jakarta.validation.constraints.Size;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -24,7 +22,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/sim/v1/payments")
 class PaymentsController {
-    record CreatePaymentRequest(@NotBlank @Size(max = 64) String merchantReference, @Positive long amountPaise,
+    /** merchantReference must round-trip through GET /{merchantReference}: no '/', '?', '#' etc. (the app sends a UUID). */
+    record CreatePaymentRequest(@NotNull @Pattern(regexp = "[A-Za-z0-9-]{8,64}") String merchantReference, @Positive long amountPaise,
                                 @NotNull @Pattern(regexp = "INR") String currency) {}
     record PaymentResponse(String providerReference, String merchantReference, long amountPaise, String currency, String status, String recovery) {
         static PaymentResponse of(SimPayment p) { return new PaymentResponse(p.providerReference(), p.merchantReference(), p.amountPaise(), p.currency(), p.status().name(), p.recovery().name()); }

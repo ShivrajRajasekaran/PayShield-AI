@@ -4,15 +4,17 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.Objects;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 
 @ConfigurationProperties("sim")
 public record SimProperties(String apiKey, String adminToken, URI webhookUrl, String webhookSecret, long seed,
-                            double delayScale, Duration callbackDelayMin, Duration callbackDelayMax) {
+                            @DefaultValue("1.0") double delayScale, Duration callbackDelayMin, Duration callbackDelayMax) {
     public SimProperties {
         requireSecret("SIM_API_KEY", apiKey);
         requireSecret("PAYSHIELD_WEBHOOK_SECRET", webhookSecret);
         Objects.requireNonNull(webhookUrl, "SIM_WEBHOOK_URL must be set");
-        if (delayScale <= 0) delayScale = 1.0;
+        // absent -> 1.0 via @DefaultValue; an explicit 0 / negative / NaN / Infinity is a misconfiguration, not "use the default"
+        if (!Double.isFinite(delayScale) || delayScale <= 0) throw new IllegalStateException("sim.delay-scale must be a finite number > 0");
         if (callbackDelayMin == null) callbackDelayMin = Duration.ofSeconds(1);
         if (callbackDelayMax == null) callbackDelayMax = Duration.ofSeconds(3);
         if (callbackDelayMax.compareTo(callbackDelayMin) < 0) throw new IllegalStateException("sim.callback-delay-max must be >= sim.callback-delay-min");

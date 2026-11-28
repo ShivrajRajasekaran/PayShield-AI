@@ -32,9 +32,18 @@ public class WebhookDispatcher {
      * `secret` is a parameter so a later BAD_SIGNATURE scenario can sign with a wrong key.
      */
     public void send(WebhookEvent event, String secret) {
-        byte[] body = json.writeValueAsBytes(event);
+        byte[] body;
+        try { body = json.writeValueAsBytes(event); }
+        catch (RuntimeException e) {
+            // exception class only: a serialisation message may quote payload values
+            log.error("webhook event={} type={} not serialisable error={}", event.eventId(), event.type(), e.getClass().getSimpleName());
+            return;
+        }
         for (int attempt = 1; attempt <= 1 + MAX_RETRIES; attempt++) {
-            if (attempt > 1 && !sleep(props.scaled(Duration.ofSeconds(2L * (attempt - 1))))) return;
+            if (attempt > 1 && !sleep(props.scaled(Duration.ofSeconds(2L * (attempt - 1))))) {
+                log.warn("webhook abandoned (interrupted) event={} type={} attempts={}", event.eventId(), event.type(), attempt - 1);
+                return;
+            }
             try {
                 var status = client.post().uri(props.webhookUrl()).contentType(MediaType.APPLICATION_JSON)
                     .header("PayShield-Signature", WebhookSigner.header(secret, clock.instant().getEpochSecond(), body))
@@ -48,6 +57,7 @@ public class WebhookDispatcher {
         log.warn("webhook event={} type={} abandoned after {} attempts", event.eventId(), event.type(), 1 + MAX_RETRIES);
     }
 
+    /** False when interrupted; the interrupt flag stays set for the caller's executor. */
     private static boolean sleep(Duration d) {
         try { Thread.sleep(d); return true; }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; }

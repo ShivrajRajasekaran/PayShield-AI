@@ -56,6 +56,20 @@ class SimPropertiesTest {
         assertThat(p.callbackDelayMin()).isEqualTo(Duration.ofSeconds(1));
     }
 
+    @ParameterizedTest @ValueSource(doubles = {0, -1, Double.NaN, Double.POSITIVE_INFINITY})
+    void refusesAnExplicitNonPositiveOrNonFiniteDelayScale(double scale) {
+        assertThatIllegalStateException()
+            .isThrownBy(() -> new SimProperties(KEY, null, URI.create("http://localhost/h"), SECRET, 1, scale, null, null))
+            .withMessageContaining("sim.delay-scale");
+    }
+
+    @Test void absentDelayScaleDefaultsToOneButAnExplicitZeroFailsStartup() {
+        var runner = new ApplicationContextRunner().withUserConfiguration(Cfg.class)
+            .withPropertyValues("sim.api-key=" + KEY, "sim.webhook-secret=" + SECRET, "sim.webhook-url=http://localhost/h");
+        runner.run(ctx -> assertThat(ctx.getBean(SimProperties.class).delayScale()).isEqualTo(1.0));
+        runner.withPropertyValues("sim.delay-scale=0").run(ctx -> assertThat(ctx).hasFailed());
+    }
+
     @Configuration(proxyBeanMethods = false) @EnableConfigurationProperties(SimProperties.class) static class Cfg {}
 
     @Test void contextRefusesToStartWithAShortKeyAndTheFailureNeverContainsIt() {

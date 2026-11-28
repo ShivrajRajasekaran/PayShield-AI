@@ -131,6 +131,11 @@ class HealthyFlowTest {
         "{\"merchantReference\":\"ref-88888888\",\"amountPaise\":\"50000\",\"currency\":\"INR\"}",
         "{\"merchantReference\":\"ref-88888888\",\"amountPaise\":100,\"currency\":\"USD\"}",
         "{\"merchantReference\":\"ref-88888888\",\"amountPaise\":100}",
+        // a reference that cannot round-trip through GET /payments/{ref} must never be accepted
+        "{\"merchantReference\":\"a/b-12345678\",\"amountPaise\":100,\"currency\":\"INR\"}",
+        "{\"merchantReference\":\"abc?1234567\",\"amountPaise\":100,\"currency\":\"INR\"}",
+        "{\"merchantReference\":\"abc1234\",\"amountPaise\":100,\"currency\":\"INR\"}",
+        "{\"merchantReference\":\"a123456789a123456789a123456789a123456789a123456789a123456789xyzab\",\"amountPaise\":100,\"currency\":\"INR\"}",
         "{\"merchantReference\":\"ref-88888888\",\"amountPaise\":",
     })
     void invalidBodyIs400(String json) {
