@@ -25,8 +25,14 @@ class RiskApiIT extends IntegrationTestBase {
     @Autowired MockMvc mvc; @Autowired JdbcClient jdbc; @Autowired HealthWindows windows;
     Fixtures fx; UUID customer, wallet, intent;
 
+    /**
+     * A day earlier than wall-clock "now": other ITs' payment_attempts fall outside every provider-stat window (so
+     * "provider metrics missing" holds regardless of test order), while fixture intents (expiring 15 min after wall-clock
+     * now) stay payable.
+     */
     @BeforeEach void setUp() {
         windows.clear();
+        clock.advance(java.time.Duration.ofDays(-1));
         fx = new Fixtures(jdbc); customer = fx.customer("CUSTOMER"); wallet = fx.wallet(customer, 0); intent = fx.intent(customer, wallet, 50_000, "OPEN");
     }
 

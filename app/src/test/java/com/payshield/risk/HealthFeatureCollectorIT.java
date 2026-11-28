@@ -16,7 +16,11 @@ class HealthFeatureCollectorIT extends IntegrationTestBase {
     @Autowired HealthFeatureCollector collector; @Autowired HealthWindows windows;
     static final ClientProbe CLIENT = new ClientProbe(List.of(80L, 90L, 85L), 0, 3);
 
-    @BeforeEach void clear() { windows.clear(); }
+    /**
+     * Other ITs leave payment_attempts initiated around wall-clock "now" in the shared database; a day earlier no attempt
+     * exists, so provider-stat windows are empty by construction whatever ran before this class.
+     */
+    @BeforeEach void clear() { windows.clear(); clock.advance(Duration.ofDays(-1)); }
 
     void healthyProbes() {
         for (int i = 12; i >= 0; i--) {

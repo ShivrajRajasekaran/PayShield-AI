@@ -44,7 +44,8 @@ class PaymentGateIT extends PaymentApiTestSupport {
 
     @Test void anExpiredAssessmentIsRefused() throws Exception {
         fx.assessment(intentId, "LOW", false, clock.instant());
-        clock.advance(Duration.ofSeconds(30));
+        // past the 30 s TTL, not ON it: PostgreSQL keeps microseconds (rounded) while the clock has sub-µs digits
+        clock.advance(Duration.ofSeconds(31));
         rawPay(false).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RISK_ASSESSMENT_EXPIRED"));
         noProviderCall();
     }
