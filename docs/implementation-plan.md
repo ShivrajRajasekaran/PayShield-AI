@@ -608,9 +608,9 @@ volumes:
 ```dotenv
 POSTGRES_USER=payshield
 POSTGRES_PASSWORD=change-me-local-only
-SIM_API_KEY=replace-with-32-plus-random-chars
-SIM_ADMIN_TOKEN=replace-with-32-plus-random-chars
-PAYSHIELD_WEBHOOK_SECRET=replace-with-32-plus-random-chars
+SIM_API_KEY=replace-me-32+-random-chars
+SIM_ADMIN_TOKEN=replace-me-32+-random-chars
+PAYSHIELD_WEBHOOK_SECRET=replace-me-32+-random-chars
 PAYSHIELD_WEBHOOK_SECRET_NEXT=
 PAYSHIELD_DEMO_CUSTOMER_PASSWORD=replace-me
 PAYSHIELD_DEMO_ADMIN_PASSWORD=replace-me
