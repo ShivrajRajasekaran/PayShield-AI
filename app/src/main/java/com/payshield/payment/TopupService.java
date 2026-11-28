@@ -76,13 +76,13 @@ public class TopupService {
     private CreateResult replay(TopupIntent existing, String hash) {
         if (!existing.getRequestHash().equals(hash))
             throw new PayShieldException(ErrorCode.IDEMPOTENCY_KEY_REUSED, "This Idempotency-Key was already used with a different request.");
-        var latest = attempts.findFirstByIntentIdOrderByCreatedAtDesc(existing.getId()).orElse(null);
+        var latest = attempts.findCurrentByIntentId(existing.getId()).orElse(null);
         return new CreateResult(TopupViews.of(existing, latest, clock.instant()), false);
     }
 
     public TopupViews.TopupView get(UUID customerId, UUID intentId) {
         var intent = intents.findByIdAndCustomerId(intentId, customerId).orElseThrow(PayShieldException::notFound);
-        var latest = attempts.findFirstByIntentIdOrderByCreatedAtDesc(intentId).orElse(null);
+        var latest = attempts.findCurrentByIntentId(intentId).orElse(null);
         return TopupViews.of(intent, latest, clock.instant());
     }
 }

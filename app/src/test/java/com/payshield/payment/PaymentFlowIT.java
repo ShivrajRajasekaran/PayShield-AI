@@ -104,6 +104,8 @@ class PaymentFlowIT extends PaymentApiTestSupport {
         statusCheck(intent).andExpect(jsonPath("$.view").value("PENDING"));
         PROVIDER.verify(2, postRequestedFor(urlEqualTo("/sim/v1/payments")).withHeader("Idempotency-Key", equalTo("ps-" + attempt)));
         assertThat(attempts(intent)).isEqualTo(1);
+        assertThat(attemptColumn(attempt, "recovery_status")).as("positive provider evidence closes the reconciliation").isEqualTo("NONE");
+        assertThat(audits(attempt, "INITIATION_RESENT")).isEqualTo(1);
     }
 
     /** Within the grace period a 404 may just be provider lag: never re-send yet. */
@@ -124,8 +126,8 @@ class PaymentFlowIT extends PaymentApiTestSupport {
         String first = attemptId(intent);
         assertThat(audits(first, "INITIATION_REJECTED")).isEqualTo(1);
         stubAccepted("PENDING");
-        clock.advance(Duration.ofSeconds(1));
-        pay(intent).andExpect(jsonPath("$.view").value("PENDING"));
+        pay(intent).andExpect(jsonPath("$.view").value("PENDING"))          // same frozen instant: the LIVE attempt is shown
+                   .andExpect(jsonPath("$.attempt.providerStatus").value("PENDING"));
         assertThat(attempts(intent)).isEqualTo(2);
         assertThat(attemptId(intent)).isNotEqualTo(first);
     }

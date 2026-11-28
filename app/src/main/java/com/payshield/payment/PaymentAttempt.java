@@ -87,20 +87,38 @@ public class PaymentAttempt {
         return r;
     }
 
-    /** A late timeout answer for an already verified attempt changes nothing it already knows. */
+    /**
+     * A late timeout answer changes nothing already known: it never overwrites an ACCEPTED outcome, and once the provider
+     * confirmed the payment (PENDING or terminal) it neither reopens reconciliation nor reschedules the check.
+     */
     public void indeterminate(Instant now, Instant nextCheck) {
         applyProviderStatus(ProviderStatus.UNKNOWN, now);
-        if (providerStatus.isTerminal()) {
-            if (initiationOutcome == null) recordInitiation(InitiationOutcome.INDETERMINATE, now);
-            return;
-        }
-        recordInitiation(InitiationOutcome.INDETERMINATE, now);
+        boolean confirmed = providerStatus.isTerminal() || providerStatus == ProviderStatus.PENDING;
+        if (initiationOutcome == null || (!confirmed && initiationOutcome != InitiationOutcome.ACCEPTED))
+            recordInitiation(InitiationOutcome.INDETERMINATE, now);
+        if (confirmed) return;
         if (recoveryStatus == RecoveryStatus.NONE) recoveryStatus = RecoveryStatus.RECONCILIATION_PENDING;
         nextCheckAt = nextCheck;
     }
 
     private void recordInitiation(InitiationOutcome outcome, Instant now) {
         initiationOutcome = outcome; if (initiatedAt == null) initiatedAt = now; updatedAt = now;
+    }
+
+    /**
+     * Claims the right to re-send a never-confirmed initiation (same idempotency key). Allowed only once {@code grace} has
+     * passed since the first send (or creation) AND no lease is running; a successful claim leases {@code next_check_at}
+     * to {@code now + grace}, so overlapping verifiers cannot both send and the next re-send waits a full grace after this one.
+     * {@code grace} must exceed the provider call's total timeout.
+     */
+    public boolean claimResend(Instant now, Duration grace) {
+        boolean neverConfirmed = providerStatus == ProviderStatus.NOT_STARTED || providerStatus == ProviderStatus.INITIATED
+            || providerStatus == ProviderStatus.UNKNOWN;
+        boolean quiet = recoveryStatus == RecoveryStatus.NONE || recoveryStatus == RecoveryStatus.RECONCILIATION_PENDING;
+        Instant firstSend = initiatedAt != null ? initiatedAt : createdAt;
+        if (!neverConfirmed || !quiet || now.isBefore(firstSend.plus(grace)) || (nextCheckAt != null && now.isBefore(nextCheckAt))) return false;
+        nextCheckAt = now.plus(grace); updatedAt = now;
+        return true;
     }
 
     /** @throws IllegalStateException on a different reference; use {@link #accepted} for provider answers. */

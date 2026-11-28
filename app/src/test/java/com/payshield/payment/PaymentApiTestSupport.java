@@ -52,7 +52,8 @@ abstract class PaymentApiTestSupport extends IntegrationTestBase {
     }
 
     String attemptId(String intentId) {
-        return jdbc.sql("select id::text from payment_attempts where intent_id = ?::uuid order by created_at desc limit 1").param(intentId).query(String.class).single();
+        return jdbc.sql("select id::text from payment_attempts where intent_id = ?::uuid order by provider_status = 'FAILED', created_at desc, id desc limit 1")
+            .param(intentId).query(String.class).single();
     }
 
     String attemptColumn(String attemptId, String column) {
@@ -72,6 +73,10 @@ abstract class PaymentApiTestSupport extends IntegrationTestBase {
 
     int audits(String attemptId, String action) {
         return jdbc.sql("select count(*) from audit_events where entity_id = ?::uuid and action = ?").params(attemptId, action).query(Integer.class).single();
+    }
+
+    int audits(String attemptId) {
+        return jdbc.sql("select count(*) from audit_events where entity_id = ?::uuid").param(attemptId).query(Integer.class).single();
     }
 
     int attempts(String intentId) {

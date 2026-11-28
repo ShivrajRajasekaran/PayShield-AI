@@ -10,6 +10,9 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -20,6 +23,7 @@ import org.springframework.context.annotation.Import;
  * context (and PostgreSQL container) — the only payment IT that does.
  */
 @Timeout(60)
+@ExtendWith(OutputCaptureExtension.class)
 @Import(PaymentCreditFailureIT.FailFirstCredit.class)
 class PaymentCreditFailureIT extends PaymentApiTestSupport {
 
@@ -31,7 +35,7 @@ class PaymentCreditFailureIT extends PaymentApiTestSupport {
         }
     }
 
-    @Test void failedCreditIsRetriedOnTheNextStatusCheckWithoutAProviderCall() throws Exception {
+    @Test void failedCreditIsRetriedOnTheNextStatusCheckWithoutAProviderCall(CapturedOutput out) throws Exception {
         stubAccepted("PENDING");
         String intent = createIntent(50_000);
         pay(intent);
@@ -41,6 +45,8 @@ class PaymentCreditFailureIT extends PaymentApiTestSupport {
         assertThat(attemptColumn(attempt, "wallet_status")).isEqualTo("CREDIT_EXCEPTION");
         assertThat(audits(attempt, "WALLET_CREDIT_FAILED")).isEqualTo(1);
         assertThat(fx.balance(wallet)).isZero();
+        assertThat(out.getAll()).contains("wallet credit failed attempt=" + attempt + " cause=IllegalArgumentException")
+                                .doesNotContain("injected credit fault");                    // class chain only, never messages
 
         clock.advance(Duration.ofSeconds(6));
         statusCheck(intent).andExpect(jsonPath("$.view").value("COMPLETED"));

@@ -291,4 +291,46 @@ class PaymentAttemptTest {
         assertThat(a.getNextCheckAt()).isNull();
         assertThat(a.getUpdatedAt()).isEqualTo(T0);
     }
+    /** A late timeout answer after the provider already accepted (PENDING) neither rewrites the outcome nor reopens reconciliation. */
+    @Test void lateIndeterminateAfterAcceptedPendingChangesNothing() {
+        var a = fresh();
+        a.accepted("SIM-AAAA1111", T0, T2);
+        a.applyProviderStatus(ProviderStatus.PENDING, T0);
+        a.indeterminate(T1, T1.plusSeconds(5));
+        assertThat(a.getProviderStatus()).isEqualTo(ProviderStatus.PENDING);
+        assertThat(a.getInitiationOutcome()).isEqualTo(InitiationOutcome.ACCEPTED);
+        assertThat(a.getRecoveryStatus()).isEqualTo(RecoveryStatus.NONE);
+        assertThat(a.getNextCheckAt()).isEqualTo(T2);
+    }
+
+    // ------------------------------------------------------------------ re-send claim (lease on next_check_at)
+
+    static final Duration GRACE = Duration.ofSeconds(10);
+
+    @Test void resendIsClaimedOnlyAfterTheGraceAndThenLeased() {
+        var a = fresh();                                                     // created T0, never sent
+        assertThat(a.claimResend(T0.plusSeconds(9), GRACE)).isFalse();
+        assertThat(a.claimResend(T0.plusSeconds(10), GRACE)).isTrue();
+        assertThat(a.getNextCheckAt()).isEqualTo(T0.plusSeconds(20));
+        assertThat(a.claimResend(T0.plusSeconds(11), GRACE)).as("lease held by the first claimant").isFalse();
+        assertThat(a.claimResend(T0.plusSeconds(20), GRACE)).as("lease expired").isTrue();
+    }
+
+    @Test void resendGraceCountsFromTheFirstSend() {
+        var a = fresh();
+        a.indeterminate(T0.plusSeconds(30), T0.plusSeconds(30));
+        assertThat(a.claimResend(T0.plusSeconds(39), GRACE)).isFalse();
+        assertThat(a.claimResend(T0.plusSeconds(40), GRACE)).isTrue();
+    }
+
+    @Test void confirmedOrEscalatedAttemptsAreNeverResent() {
+        var pending = fresh(); pending.applyProviderStatus(ProviderStatus.PENDING, T0);
+        var failed = fresh(); failed.rejected(T0);
+        var escalated = fresh(); escalated.indeterminate(T0, T0); escalated.escalate(T0);
+        var later = T0.plus(Duration.ofMinutes(5));
+        assertThat(pending.claimResend(later, GRACE)).isFalse();
+        assertThat(failed.claimResend(later, GRACE)).isFalse();
+        assertThat(escalated.claimResend(later, GRACE)).isFalse();
+        assertThat(escalated.getNextCheckAt()).isEqualTo(T0);
+    }
 }

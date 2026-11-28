@@ -21,7 +21,10 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class PaymentStateService {
-    /** {@code creditDue}: the attempt is now verified and credit-eligible — the caller credits in a SEPARATE transaction. */
+    /**
+     * {@code creditDue}: verified, credit-eligible and NOT escalated — the caller credits in a SEPARATE transaction.
+     * Escalation is a hard stop for automatic money movement (every Week-1 escalation is contradicted provider evidence).
+     */
     public record ApplyResult(TransitionResult transition, boolean quarantined, boolean creditDue) {}
 
     private final PaymentLocks locks; private final PaymentProperties props; private final AuditLog audit; private final Clock clock;
@@ -33,6 +36,8 @@ public class PaymentStateService {
     /**
      * Records the provider's answer to an initiation. Rejected frees the intent only when it actually made the attempt FAILED;
      * an answer naming a different provider reference is a conflict (already escalated) and its status is NOT applied.
+     * An acceptance for an attempt already verified FAILED means the provider may hold money for a payment we freed:
+     * it escalates and blocks the intent instead of being applied.
      *
      * @return true when the answer itself verified success and the wallet credit is due
      */
@@ -42,6 +47,13 @@ public class PaymentStateService {
         var provider = Actor.provider(a.getProvider());
         switch (result) {
             case InitiationResult.Accepted acc -> {
+                if (a.getProviderStatus() == ProviderStatus.FAILED) {
+                    if (a.getProviderReference() == null) a.bindProviderReference(acc.providerReference());
+                    a.escalate(now);
+                    if (locked.intent().getStatus() == IntentStatus.OPEN) locked.intent().markPaying(now);   // no new attempt meanwhile
+                    audit.record("payment_attempt", attemptId, provider, "INITIATION_ACCEPTED_AFTER_FAILED", Map.of("reportedStatus", acc.status().name()));
+                    return false;
+                }
                 if (a.accepted(acc.providerReference(), now, now.plus(props.confirmationDeadline())) == TransitionResult.CONFLICT) {
                     audit.record("payment_attempt", attemptId, provider, "PROVIDER_REFERENCE_CONFLICT", Map.of("source", "INITIATION"));
                     return false;
@@ -58,11 +70,11 @@ public class PaymentStateService {
                              Map.of("reason", rej.reason(), "transition", t.name()));
             }
             case InitiationResult.Indeterminate ind -> {
-                a.indeterminate(now, now.plus(props.unknownRecheck()));
+                a.indeterminate(now, later(a.getNextCheckAt(), now.plus(props.unknownRecheck())));   // never cut a re-send lease short
                 audit.record("payment_attempt", attemptId, Actor.SYSTEM, "INITIATION_INDETERMINATE", Map.of("reason", ind.reason()));
             }
         }
-        return a.isCreditEligible();
+        return creditDue(a);
     }
 
     /** Applies VERIFIED provider evidence (authenticated lookup, later signed webhook). A snapshot for another payment is quarantined. */
@@ -78,7 +90,19 @@ public class PaymentStateService {
         if (a.getProviderReference() == null) a.bindProviderReference(snap.providerReference());
         var t = applyStatus(locked, snap.status(), source, now);
         // Recovery evidence (reversal/refund) is applied in Task 3.4.
-        return new ApplyResult(t, false, a.isCreditEligible());
+        return new ApplyResult(t, false, t != TransitionResult.CONFLICT && creditDue(a));
+    }
+
+    /**
+     * Claims a re-send of a never-confirmed initiation under the row locks and commits the lease BEFORE anything is sent,
+     * so overlapping verifiers send at most once. See {@link PaymentAttempt#claimResend}.
+     */
+    @Transactional
+    public boolean claimResend(UUID attemptId) {
+        var a = locks.lockAttempt(attemptId).attempt();
+        if (!a.claimResend(clock.instant(), props.notFoundGrace())) return false;
+        audit.record("payment_attempt", attemptId, Actor.SYSTEM, "INITIATION_RESENT", Map.of("providerStatus", a.getProviderStatus().name()));
+        return true;
     }
 
     /** No-op unless the attempt is still credit-eligible (it may have been credited or moved into a recovery meanwhile). */
@@ -108,8 +132,16 @@ public class PaymentStateService {
                                                      Map.of("current", current.name(), "reported", reported.name(), "source", source));
             case NO_OP -> {}
         }
+        // Positive provider evidence (it holds the payment) resolves the reconciliation an indeterminate initiation opened.
+        boolean holding = reported == ProviderStatus.PENDING || reported == ProviderStatus.INITIATED;
+        if (holding && (t == TransitionResult.APPLIED || t == TransitionResult.NO_OP) && a.getRecoveryStatus() == RecoveryStatus.RECONCILIATION_PENDING)
+            a.setRecovery(RecoveryStatus.NONE, now);
         return t;
     }
+
+    private static boolean creditDue(PaymentAttempt a) { return a.getRecoveryStatus() != RecoveryStatus.ESCALATED && a.isCreditEligible(); }
+
+    private static Instant later(Instant a, Instant b) { return a == null || b.isAfter(a) ? b : a; }
 
     /**
      * A verified FAILED resolves the pending reconciliation an indeterminate initiation opened, and frees the intent for a

@@ -53,7 +53,8 @@ public class PaymentOrchestrator {
         if (!intent.isPayable(now)) throw new PayShieldException(ErrorCode.INTENT_NOT_PAYABLE, "This top-up can no longer be paid.");
         UUID assessmentId = null;                               // Week 1 has no risk gate; Task 2.9 supplies the assessment
         var start = PaymentAttempt.start(intent, assessmentId, provider.name(), now);
-        start.scheduleCheck(now.plus(props.confirmationDeadline()));   // due-sweep safety net if we die before recording the answer
+        // Lease for the first send (a re-send waits for it) and due-sweep safety net if we die before recording the answer.
+        start.scheduleCheck(now.plus(props.notFoundGrace()));
         var attempt = attempts.saveAndFlush(start);
         intent.markPaying(now);
         audit.record("payment_attempt", attempt.getId(), Actor.customer(customerId), "ATTEMPT_CREATED", Map.of("intentId", intentId.toString()));

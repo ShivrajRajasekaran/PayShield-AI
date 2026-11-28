@@ -2,6 +2,7 @@ package com.payshield.payment.provider;
 
 import static com.payshield.payment.provider.ProviderReason.*;
 
+import com.payshield.common.error.CauseChain;
 import com.payshield.payment.state.ProviderStatus;
 import java.io.IOException;
 import java.net.http.HttpClient;
@@ -10,7 +11,6 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.StringJoiner;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -122,7 +122,7 @@ public class SimUpiPaymentProvider implements PaymentProvider {
             });
         } catch (RuntimeException e) {
             T result = failure.apply(classify(e).name());
-            logOutcome(op, result, status.get(), "cause=" + causeChain(e));
+            logOutcome(op, result, status.get(), "cause=" + CauseChain.of(e));
             return result;
         }
     }
@@ -134,7 +134,7 @@ public class SimUpiPaymentProvider implements PaymentProvider {
             ok = Boolean.TRUE.equals(client.get().uri(path).exchange((req, res) -> res.getStatusCode().is2xxSuccessful()
                 && res.bodyTo(SimHealthDto.class) instanceof SimHealthDto(var status) && "UP".equals(status)));
         } catch (RuntimeException e) {
-            log.debug("provider probe failed path={} cause={}", path, causeChain(e));
+            log.debug("provider probe failed path={} cause={}", path, CauseChain.of(e));
             ok = false;
         }
         return new ProbeResult(ok, (System.nanoTime() - start) / 1_000_000);
@@ -229,14 +229,6 @@ public class SimUpiPaymentProvider implements PaymentProvider {
     private boolean authErrorDue() {
         long now = System.nanoTime(), next = nextAuthErrorAt.get();
         return now - next >= 0 && nextAuthErrorAt.compareAndSet(next, now + AUTH_ERROR_INTERVAL_NANOS);
-    }
-
-    /** Class names only (e.g. ResourceAccessException>ConnectException): messages can quote bodies (Jackson) or URLs. */
-    private static String causeChain(Throwable e) {
-        var chain = new StringJoiner(">");
-        int depth = 0;
-        for (Throwable t = e; t != null && depth++ < 8; t = t.getCause() == t ? null : t.getCause()) chain.add(t.getClass().getSimpleName());
-        return chain.toString();
     }
 
     private static String sanitize(String providerValue) {

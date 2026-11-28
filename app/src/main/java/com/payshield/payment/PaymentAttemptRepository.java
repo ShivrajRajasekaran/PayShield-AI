@@ -16,7 +16,15 @@ public interface PaymentAttemptRepository extends JpaRepository<PaymentAttempt, 
     @Query("select a.intentId from PaymentAttempt a where a.id = :id")
     Optional<UUID> findIntentIdById(UUID id);
 
-    Optional<PaymentAttempt> findFirstByIntentIdOrderByCreatedAtDesc(UUID intentId);
+    Optional<PaymentAttempt> findFirstByIntentIdOrderByCreatedAtDescIdDesc(UUID intentId);
+
+    /**
+     * The attempt the customer sees: the live (non-FAILED) one if any — at most one exists and it is always the newest —
+     * else the latest, ties on created_at broken by id so the answer is deterministic.
+     */
+    default Optional<PaymentAttempt> findCurrentByIntentId(UUID intentId) {
+        return findLiveByIntentId(intentId).or(() -> findFirstByIntentIdOrderByCreatedAtDescIdDesc(intentId));
+    }
 
     /** The one non-FAILED attempt of an intent, if any (uq_payment_attempts_one_live_per_intent). Unlocked. */
     @Query("select a from PaymentAttempt a where a.intentId = :intentId and a.providerStatus <> com.payshield.payment.state.ProviderStatus.FAILED")

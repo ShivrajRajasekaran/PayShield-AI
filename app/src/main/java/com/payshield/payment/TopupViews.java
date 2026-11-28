@@ -29,7 +29,8 @@ public final class TopupViews {
      * An OPEN intent past expiry shows EXPIRED before the sweeper flips its status.
      * An intent with no attempt that is neither OPEN nor EXPIRED is an anomaly (no attempt explains it): it shows EXPIRED
      * past expiry, otherwise UNDER_REVIEW — never "Ready to pay" next to canPay = false.
-     * Only the latest attempt is considered; Week-3 reconciliation must block paying if ANY attempt on the intent is
+     * Only the current attempt is considered ({@link PaymentAttemptRepository#findCurrentByIntentId}: the live one, else the
+     * latest); Week-3 reconciliation must block paying if ANY attempt on the intent is
      * ESCALATED/REFUND_PENDING.
      */
     public static TopupView of(TopupIntent i, PaymentAttempt latest, Instant now) {

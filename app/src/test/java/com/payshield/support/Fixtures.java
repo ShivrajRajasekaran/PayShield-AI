@@ -53,6 +53,17 @@ public final class Fixtures {
         return id;
     }
 
+    /** An attempt as left by a crash right after the pay transaction: NOT_STARTED, never sent, no provider reference. */
+    public UUID notStartedAttempt(UUID intentId, UUID walletId, long amountPaise, Instant createdAt) {
+        var id = UUID.randomUUID();
+        jdbc.sql("""
+            insert into payment_attempts(id,intent_id,wallet_id,amount_paise,currency,provider,idempotency_key,
+                                         provider_status,wallet_status,recovery_status,created_at,updated_at)
+            values (?,?,?,?,'INR','simupi',?,'NOT_STARTED','NOT_CREDITED','NONE',?,?)""")
+            .params(id, intentId, walletId, amountPaise, "ps-" + id, Timestamp.from(createdAt), Timestamp.from(createdAt)).update();
+        return id;
+    }
+
     public Graph succeededUncredited(long amountPaise) {
         var c = customer("CUSTOMER");
         return succeededUncredited(c, wallet(c, 0), amountPaise);
