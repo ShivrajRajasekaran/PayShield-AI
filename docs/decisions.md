@@ -169,6 +169,7 @@ App `RestClient`: connect 1 s, read 3 s. Status-poll backoff 5 s → 10 s → 20
     - Webhook delivery needs bounded concurrency (semaphore) and ±20 % backoff jitter.
     - Each payment needs an explicit delivery-order policy, so a SUCCEEDED retry still in backoff can't arrive after a later REVERSED event.
 - **Escalated-but-credited display (decided 2026-11-27, revisit in Week 3).** `CustomerView.derive(SUCCEEDED, CREDITED, ESCALATED)` shows **Completed**. The common path is benign: an attempt stays UNKNOWN for 30 min, gets escalated, and is later verified and credited. Limitation: `derive` cannot tell that case from a *contradicted* success (provider reports FAILED after the credit, or a verified reversal exceeds the wallet balance). Reconciliation (Tasks 3.4/3.5) must record an escalation reason, so disputed cases render **Under review** and benign ones clear the escalation once credited.
+  - **Week 1 rule (Task 1.11 review, 2026-11-28):** escalation is a **hard stop** for automatic processing. A customer status-check on an ESCALATED attempt does nothing, and no automatic credit is applied to an ESCALATED attempt. In Week 1 every escalation is contradicted evidence: a data mismatch, a status conflict, or a provider-reference conflict. When Week 3 adds escalation reasons, benign escalations (an aged UNKNOWN later verified) may be credited automatically again.
 
 - Re-tune D3 band cut-offs from the Week-2 validation PR curve; record the final values here.
 - Confirm the springdoc 3.x ↔ Boot 4.1.3 pairing when OpenAPI is added (Week 4).
