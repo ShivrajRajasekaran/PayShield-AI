@@ -47,6 +47,8 @@ h1 { font-size: var(--ps-text-xl); } h2 { font-size: var(--ps-text-lg); } h3 { f
 /* Transparent outline becomes visible in forced-colors mode, where box-shadow is dropped. */
 .form-control:focus, .form-select:focus, .form-check-input:focus {
   border-color: var(--ps-primary); box-shadow: var(--ps-focus-ring); outline: 2px solid transparent; }
+/* Muted placeholder (4.55:1 on canvas) so a hint never reads as an entered amount. */
+.form-control::placeholder { color: var(--ps-ink-muted); opacity: 1; }
 .input-group-text { background: var(--ps-canvas); border-color: var(--ps-border-input); color: var(--ps-ink-secondary); }
 .form-check-input { border-color: var(--ps-border-input); width: 1.25em; height: 1.25em; }
 .form-check-input:checked { background-color: var(--ps-primary); border-color: var(--ps-primary); }
@@ -158,6 +160,33 @@ h1 { font-size: var(--ps-text-xl); } h2 { font-size: var(--ps-text-lg); } h3 { f
 .ps-auth-note { display: flex; justify-content: center; gap: var(--ps-space-2); margin: 0;
   font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); text-align: left; }
 
+/* ---------- Wallet & top-up pages ---------- */
+/* White on primary 7.90:1 (primary-hover 9.93:1); primary-tint text on primary 7.07:1 (primary-hover 8.88:1). No controls live on this
+   card, so the primary focus ring never has to show against it. */
+.ps-balance-card { color: var(--ps-surface); border-color: var(--ps-primary-hover);
+  background: linear-gradient(135deg, var(--ps-primary), var(--ps-primary-hover)); }
+.ps-balance-card .ps-eyebrow, .ps-balance-note { color: var(--ps-primary-tint); }
+.ps-balance-card .ps-balance { color: var(--ps-surface); font-size: 40px; letter-spacing: -0.02em; }
+.ps-balance-note { display: flex; align-items: center; gap: var(--ps-space-2); margin: var(--ps-space-3) 0 0;
+  font-size: var(--ps-text-sm); }
+.ps-back { display: inline-flex; align-items: center; gap: var(--ps-space-2); align-self: flex-start;
+  min-height: var(--ps-touch); font-weight: 500; text-decoration: none; }
+.ps-row--top { align-items: flex-start; }
+.ps-status-message { margin: var(--ps-space-4) 0 0; }
+.ps-facts { display: grid; gap: var(--ps-space-2); margin: var(--ps-space-4) 0 0; padding-top: var(--ps-space-4);
+  border-top: 1px solid var(--ps-divider); }
+.ps-facts > div { display: flex; justify-content: space-between; align-items: center; gap: var(--ps-space-3); min-height: 28px; }
+.ps-facts dt { font-weight: 400; font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); }
+.ps-facts dd { margin: 0; font-size: var(--ps-text-sm); text-align: right; min-width: 0; }
+.ps-hint { margin: var(--ps-space-2) 0 0; font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); font-variant-numeric: tabular-nums; }
+.ps-hint:empty { display: none; }
+h1 .ps-eyebrow { font-weight: 500; }
+.ps-list-end { display: inline-flex; align-items: center; gap: var(--ps-space-2); color: var(--ps-ink-muted); }
+.ps-list-item:hover .ps-amount { color: var(--ps-primary); }
+/* Keyboard focus on a history row: the global 2px outline, kept inside the card's padding. */
+.ps-list-item:focus-visible { outline-offset: -2px; border-radius: var(--ps-radius-input); }
+.ps-error { align-items: flex-start; }
+
 /* ---------- Feedback states ---------- */
 .ps-empty { text-align: center; color: var(--ps-ink-secondary); padding: var(--ps-space-8) var(--ps-space-4); }
 .ps-empty .bi { display: block; font-size: 2rem; color: var(--ps-ink-muted); margin-bottom: var(--ps-space-2); }
@@ -165,8 +194,8 @@ h1 { font-size: var(--ps-text-xl); } h2 { font-size: var(--ps-text-lg); } h3 { f
   background-size: 200% 100%; animation: ps-shimmer 1.2s linear infinite; border-radius: var(--ps-radius-input); min-height: 16px; }
 @keyframes ps-shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .ps-skeleton { animation: none; } }
-.ps-chips { display: flex; flex-wrap: wrap; gap: var(--ps-space-2); margin: var(--ps-space-3) 0; }
-.ps-chips .btn { min-height: 36px; border-radius: var(--ps-radius-pill); }
+.ps-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: var(--ps-space-2); margin: var(--ps-space-3) 0; }
+.ps-chips .btn { min-height: var(--ps-touch); padding-inline: var(--ps-space-2); border-radius: var(--ps-radius-pill); }
 /* Compact 36px controls are for fine pointers only; touch devices always get the 44px target. */
-@media (pointer: coarse) { .btn-sm, .ps-chips .btn { min-height: var(--ps-touch); } }
+@media (pointer: coarse) { .btn-sm { min-height: var(--ps-touch); } }
 [hidden] { display: none !important; }

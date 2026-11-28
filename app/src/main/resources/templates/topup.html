@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page(title='Top-up', main=~{::main}, shell='customer')}">
+<body>
+<!--/* v1: pay + status. Task 2.11 inserts the risk card, Task 3.8 the timeline. Which controls show is decided by
+       TopupPageController (checkable / hold / poll); topup.js only reloads when the server's view changes. */-->
+<main class="ps-stack" id="topup-page" th:attr="data-intent-id=${topup.id},data-view=${topup.view},data-poll=${poll}">
+  <a th:href="@{/wallet}" class="ps-back"><i class="bi bi-arrow-left" aria-hidden="true"></i>Wallet</a>
+
+  <section class="ps-card" aria-labelledby="topup-title">
+    <div class="ps-row ps-row--top">
+      <h1 id="topup-title" class="mb-0"><span class="ps-eyebrow d-block">Top-up</span>
+        <span class="ps-balance ps-amount d-block" th:text="${topup.amountFormatted}">₹500.00</span></h1>
+      <span th:replace="~{fragments/components :: statusPill(${topup.view})}"></span>
+    </div>
+    <p class="ps-status-message" id="status-message" data-testid="status-message" th:text="${topup.message}" aria-live="polite">Ready to pay</p>
+
+    <dl class="ps-facts">
+      <div><dt>Created</dt><dd th:text="${@fmt.dateTime(topup.createdAt)}">27 Nov 2026, 14:05 IST</dd></div>
+      <div><dt>Method</dt><dd>UPI · Simulation</dd></div>
+      <div th:if="${topup.attempt != null}"><dt>Reference</dt>
+        <dd th:if="${topup.attempt.providerReference != null}"><span th:replace="~{fragments/components :: ref(${topup.attempt.providerReference})}"></span></dd>
+        <dd th:if="${topup.attempt.providerReference == null}" class="text-secondary">Not assigned yet</dd></div>
+    </dl>
+  </section>
+
+  <section class="ps-card" th:if="${topup.canPay}">
+    <!-- Task 2.11 renders the risk assessment card above this button -->
+    <button type="button" class="btn btn-primary btn-lg w-100" data-testid="pay-button" id="pay-button">
+      <span class="spinner-border spinner-border-sm" aria-hidden="true" hidden></span>
+      <span data-label th:text="|Pay ${topup.amountFormatted}|">Pay ₹500.00</span></button>
+  </section>
+
+  <section class="ps-card ps-stack" th:if="${hold or checkable}">
+    <div th:if="${hold}" class="ps-banner ps-banner--pending" data-testid="hold-banner"><i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+      <p>Do not pay again for this top-up until the status is verified.</p></div>
+    <div th:if="${topup.view.name() == 'UNDER_REVIEW'}" class="ps-banner ps-banner--warning" data-testid="support-note">
+      <i class="bi bi-life-preserver" aria-hidden="true"></i>
+      <p>Our team will update this page when the review is done; you don’t need to do anything. PayShield will never ask for your UPI PIN or OTP.</p></div>
+    <div th:if="${checkable}">
+      <button type="button" class="btn btn-outline-secondary w-100" id="check-status" data-testid="check-status" aria-describedby="check-hint">
+        <span class="spinner-border spinner-border-sm" aria-hidden="true" hidden></span><span data-label>Check status</span></button>
+      <p id="check-hint" class="ps-hint" data-testid="check-hint"></p>
+    </div>
+  </section>
+
+  <a th:if="${topup.view.name() == 'EXPIRED'}" th:href="@{/wallet}" class="btn btn-primary btn-lg w-100">Start a new top-up</a>
+
+  <div id="page-error" class="ps-banner ps-banner--danger" role="alert" hidden><i class="bi bi-exclamation-octagon" aria-hidden="true"></i><p></p></div>
+  <script type="module" th:src="@{/js/topup.js}"></script>
+</main>
+</body>
+</html>

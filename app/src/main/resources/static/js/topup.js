@@ -1,0 +1,110 @@
+// Top-up page v1: pay, manual status check, light polling. The server decides what is shown: whenever its view
+// differs from the rendered one the page reloads, so this script never claims a status of its own.
+import { api, newIdempotencyKey } from './api.js';
+import { announce, busy, hideError, isBusy, showError } from './ui.js';
+
+const page = document.getElementById('topup-page');
+if (page) init(page);
+
+function init(page) {
+  const { intentId, view } = page.dataset;
+  const url = `/api/v1/topups/${encodeURIComponent(intentId)}`;
+  const pageError = document.getElementById('page-error');
+  const ANNOUNCE = 'ps-topup-announce';
+  const payKey = newIdempotencyKey(); // a retried Pay click joins the same attempt server-side
+
+  // Storage can be unavailable (private mode, blocked site data); announcing is a nicety, never required.
+  try {
+    if (sessionStorage.getItem(ANNOUNCE) === intentId) {
+      sessionStorage.removeItem(ANNOUNCE);
+      announce(document.getElementById('status-message').textContent);
+    }
+  } catch { /* ignore */ }
+
+  const reload = () => {
+    try { sessionStorage.setItem(ANNOUNCE, intentId); } catch { /* ignore */ }
+    location.reload();
+  };
+
+  const pay = document.getElementById('pay-button');
+  pay?.addEventListener('click', async () => {
+    if (isBusy(pay)) return;
+    hideError(pageError);
+    busy(pay, true);
+    announce('Sending your payment request.');
+    try {
+      await api(`${url}/pay`, { method: 'POST', body: { acknowledgeRisk: false }, idempotencyKey: payKey });
+      reload();
+    } catch (err) {
+      if (err.code === 'INTENT_NOT_PAYABLE') { reload(); return; } // state moved on (expired, already paying)
+      busy(pay, false);
+      // One live attempt per intent (DB-enforced), so a retry continues this top-up instead of paying twice.
+      showError(pageError, err.code === 'NETWORK' ? `${err.message} Trying again is safe: it continues this same top-up.` : err.message);
+    }
+  });
+
+  const check = document.getElementById('check-status');
+  const hint = document.getElementById('check-hint');
+  let coolingUntil = 0;
+  check?.addEventListener('click', async () => {
+    if (isBusy(check) || Date.now() < coolingUntil) return;
+    hideError(pageError);
+    busy(check, true);
+    try {
+      const topup = await api(`${url}/status-check`, { method: 'POST' });
+      if (topup.view !== view) { reload(); return; }
+      busy(check, false);
+      announce(`Status unchanged. ${topup.message}`);
+    } catch (err) {
+      busy(check, false);
+      if (err.code === 'STATUS_CHECK_TOO_SOON') coolDown(err.retryAfter ?? 5);
+      else showError(pageError, err.message);
+    }
+  });
+
+  function coolDown(seconds) {
+    coolingUntil = Date.now() + seconds * 1000;
+    check.setAttribute('aria-disabled', 'true');
+    check.classList.add('disabled');
+    announce(`Please wait ${seconds} seconds before checking again.`);
+    const tick = () => {
+      const left = Math.ceil((coolingUntil - Date.now()) / 1000);
+      if (left <= 0) {
+        hint.textContent = '';
+        check.setAttribute('aria-disabled', 'false');
+        check.classList.remove('disabled');
+        return;
+      }
+      hint.textContent = `Please wait ${left} s before checking again.`;
+      setTimeout(tick, 250);
+    };
+    tick();
+  }
+
+  if (page.dataset.poll !== 'true') return;
+  // Poll the cheap GET (DB only, never re-initiates) with backoff 3 s → 10 s; paused while the tab is hidden.
+  let delay = 3000, timer = 0, inFlight = false, failing = false;
+  const schedule = () => { clearTimeout(timer); if (!document.hidden) timer = setTimeout(poll, delay); };
+  async function poll() {
+    if (inFlight || document.hidden) return;
+    inFlight = true;
+    try {
+      const topup = await api(url);
+      if (topup.view !== view) { reload(); return; }
+      if (failing) { failing = false; hideError(pageError); }
+    } catch (err) {
+      if (err.status === 404) return; // no longer ours to watch: stop
+      if (!failing) { failing = true; showError(pageError, `${err.message} Live updates will resume automatically.`); }
+    } finally {
+      inFlight = false;
+    }
+    delay = Math.min(Math.round(delay * 1.5), 10000);
+    schedule();
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { clearTimeout(timer); return; }
+    delay = 3000;
+    poll();
+  });
+  schedule();
+}

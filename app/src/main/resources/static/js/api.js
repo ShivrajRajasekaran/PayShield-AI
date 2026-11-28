@@ -4,12 +4,14 @@ const csrfHeader = document.querySelector('meta[name="_csrf_header"]')?.content;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export class ApiError extends Error {
-  constructor(status, problem) {
+  constructor(status, problem, retryAfter = null) {
     super(problem?.detail ?? `Request failed (${status})`);
     this.name = 'ApiError';
     this.status = status;
     this.code = problem?.code ?? `HTTP_${status}`;
     this.problem = problem;
+    const seconds = Number(retryAfter); // the server sends delta-seconds (rounded up); anything else is ignored
+    this.retryAfter = Number.isFinite(seconds) && seconds > 0 ? seconds : null;
   }
 }
 
@@ -57,7 +59,7 @@ export async function api(path, { method = 'GET', body, idempotencyKey, signal }
   const data = parseJson(text);
   // An expired session surfaces as 401, or as a CSRF rejection on mutating calls.
   if (res.status === 401 || (res.status === 403 && data?.code === 'CSRF_INVALID')) return redirectToLogin();
-  if (!res.ok) throw new ApiError(res.status, data);
+  if (!res.ok) throw new ApiError(res.status, data, res.headers.get('Retry-After'));
   if (data === undefined) throw new ApiError(res.status, { detail: 'Unexpected response from the server.', code: 'BAD_RESPONSE' });
   return data;
 }

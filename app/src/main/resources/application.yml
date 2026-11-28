@@ -13,12 +13,13 @@ spring:
     hibernate.ddl-auto: validate
     properties.hibernate.jdbc.time_zone: UTC
   flyway.enabled: true
-server:
-  port: 8080
-  error:
+  # Boot 4 moved these from server.error.* (no longer bound). Pages get templates/error/*.html; the API gets ProblemDetail.
+  web.error:
     whitelabel.enabled: false
     include-stacktrace: never
     include-message: never
+server:
+  port: 8080
 management:
   endpoints.web.exposure.include: health,info,metrics
   endpoint.health:

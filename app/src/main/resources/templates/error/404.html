@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<!--/* Rendered by Boot's /error dispatch and by PageExceptionAdvice. */-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page(title='Page not found', main=~{::main}, shell='customer')}">
+<body>
+<main class="ps-stack ps-auth">
+  <section th:replace="~{fragments/components :: errorCard('bi-signpost-split', 'We couldn’t find that page', 'The link may be mistyped, or the page isn’t available to your account.')}"></section>
+</main>
+</body>
+</html>

@@ -16,5 +16,16 @@
 <div th:fragment="empty(icon, text)" class="ps-empty">
   <i class="bi" th:classappend="${icon}" aria-hidden="true"></i><p class="mb-0" th:text="${text}">Nothing here yet.</p>
 </div>
+
+<!-- Error page card (templates/error/*). "/" routes each role to its home (wallet or console; sign-in when signed out). -->
+<section th:fragment="errorCard(icon, heading, text)" class="ps-card ps-stack ps-error" aria-labelledby="error-title">
+  <span class="ps-auth-mark" aria-hidden="true"><i class="bi" th:classappend="${icon}"></i></span>
+  <div>
+    <h1 id="error-title" class="mb-1" th:text="${heading}">Something went wrong</h1>
+    <p class="text-secondary mb-0" th:text="${text}">Please try again.</p>
+  </div>
+  <a class="btn btn-primary" th:href="@{/}" data-testid="error-home"
+     th:text="${currentUser != null and currentUser.role().name() == 'ADMIN'} ? 'Back to console' : 'Back to wallet'">Back to wallet</a>
+</section>
 </body>
 </html>
