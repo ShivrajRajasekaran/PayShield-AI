@@ -134,6 +134,7 @@ App `RestClient`: connect 1 s, read 3 s. Status-poll backoff 5 s → 10 s → 20
   --ps-font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --ps-font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
   --ps-text-sm: 14px; --ps-text-md: 16px; --ps-text-lg: 20px; --ps-text-xl: 24px; --ps-text-2xl: 32px;
+  --ps-text-3xl: 40px;          /* wallet balance figure only (added Task 1.12 review) */
   --ps-leading: 1.5;
   /* space (4 px base) */
   --ps-space-1: 4px; --ps-space-2: 8px; --ps-space-3: 12px; --ps-space-4: 16px;
