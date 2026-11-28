@@ -27,6 +27,8 @@ public final class TopupViews {
      * Only a cleanly failed attempt (FAILED, no recovery under way) frees the intent: it may be paid again, and expiry
      * may hide it. Any other attempt keeps its own view, so EXPIRED never masks money at risk (refund pending, review...).
      * An OPEN intent past expiry shows EXPIRED before the sweeper flips its status.
+     * An intent with no attempt that is neither OPEN nor EXPIRED is an anomaly (no attempt explains it): it shows EXPIRED
+     * past expiry, otherwise UNDER_REVIEW — never "Ready to pay" next to canPay = false.
      * Only the latest attempt is considered; Week-3 reconciliation must block paying if ANY attempt on the intent is
      * ESCALATED/REFUND_PENDING.
      */
@@ -34,7 +36,10 @@ public final class TopupViews {
         boolean freed = latest == null
             || (latest.getProviderStatus() == ProviderStatus.FAILED && latest.getRecoveryStatus() == RecoveryStatus.NONE);
         boolean expired = i.getStatus() == IntentStatus.EXPIRED || (i.getStatus() == IntentStatus.OPEN && !i.isPayable(now));
-        CustomerView view = freed && expired ? CustomerView.EXPIRED : latest == null ? CustomerView.AWAITING_PAYMENT : latest.view();
+        CustomerView view = freed && expired ? CustomerView.EXPIRED
+            : latest != null ? latest.view()
+            : i.getStatus() == IntentStatus.OPEN ? CustomerView.AWAITING_PAYMENT
+            : now.isBefore(i.getExpiresAt()) ? CustomerView.UNDER_REVIEW : CustomerView.EXPIRED;
         boolean canPay = freed && i.isPayable(now);
         return new TopupView(i.getId(), i.getAmountPaise(), Money.toRupees(i.getAmountPaise()), Money.formatInr(i.getAmountPaise()),
                              i.getCurrency(), i.getStatus().name(), i.getCreatedAt(), i.getExpiresAt(), view, view.message, canPay,

@@ -1,0 +1,131 @@
+package com.payshield.payment;
+
+import com.payshield.common.audit.Actor;
+import com.payshield.common.audit.AuditLog;
+import com.payshield.payment.PaymentLocks.LockedAttempt;
+import com.payshield.payment.provider.InitiationResult;
+import com.payshield.payment.provider.ProviderPaymentSnapshot;
+import com.payshield.payment.state.ProviderStatus;
+import com.payshield.payment.state.RecoveryStatus;
+import com.payshield.payment.state.TransitionResult;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * The ONLY writer of provider/recovery state on attempts. Every method is one short transaction that locks intent → attempt
+ * first and performs no network I/O. Audit details carry codes and ids only.
+ */
+@Service
+public class PaymentStateService {
+    /** {@code creditDue}: the attempt is now verified and credit-eligible — the caller credits in a SEPARATE transaction. */
+    public record ApplyResult(TransitionResult transition, boolean quarantined, boolean creditDue) {}
+
+    private final PaymentLocks locks; private final PaymentProperties props; private final AuditLog audit; private final Clock clock;
+
+    PaymentStateService(PaymentLocks locks, PaymentProperties props, AuditLog audit, Clock clock) {
+        this.locks = locks; this.props = props; this.audit = audit; this.clock = clock;
+    }
+
+    /**
+     * Records the provider's answer to an initiation. Rejected frees the intent only when it actually made the attempt FAILED;
+     * an answer naming a different provider reference is a conflict (already escalated) and its status is NOT applied.
+     *
+     * @return true when the answer itself verified success and the wallet credit is due
+     */
+    @Transactional
+    public boolean recordInitiation(UUID attemptId, InitiationResult result) {
+        var locked = locks.lockAttempt(attemptId); var a = locked.attempt(); var now = clock.instant();
+        var provider = Actor.provider(a.getProvider());
+        switch (result) {
+            case InitiationResult.Accepted acc -> {
+                if (a.accepted(acc.providerReference(), now, now.plus(props.confirmationDeadline())) == TransitionResult.CONFLICT) {
+                    audit.record("payment_attempt", attemptId, provider, "PROVIDER_REFERENCE_CONFLICT", Map.of("source", "INITIATION"));
+                    return false;
+                }
+                // "accepted, status unrecognised" still proves the provider holds the payment
+                var status = acc.status() == ProviderStatus.UNKNOWN ? ProviderStatus.INITIATED : acc.status();
+                audit.record("payment_attempt", attemptId, provider, "INITIATION_ACCEPTED", Map.of("providerStatus", status.name()));
+                applyStatus(locked, status, "INITIATION", now);
+            }
+            case InitiationResult.Rejected rej -> {
+                var t = a.rejected(now);
+                if (t == TransitionResult.APPLIED) freeIntent(locked, now);
+                audit.record("payment_attempt", attemptId, provider, t == TransitionResult.CONFLICT ? "INITIATION_REJECTED_CONFLICT" : "INITIATION_REJECTED",
+                             Map.of("reason", rej.reason(), "transition", t.name()));
+            }
+            case InitiationResult.Indeterminate ind -> {
+                a.indeterminate(now, now.plus(props.unknownRecheck()));
+                audit.record("payment_attempt", attemptId, Actor.SYSTEM, "INITIATION_INDETERMINATE", Map.of("reason", ind.reason()));
+            }
+        }
+        return a.isCreditEligible();
+    }
+
+    /** Applies VERIFIED provider evidence (authenticated lookup, later signed webhook). A snapshot for another payment is quarantined. */
+    @Transactional
+    public ApplyResult applySnapshot(UUID attemptId, ProviderPaymentSnapshot snap, String source) {
+        var locked = locks.lockAttempt(attemptId); var a = locked.attempt(); var now = clock.instant();
+        var mismatch = mismatch(a, snap);
+        if (mismatch != null) {
+            a.escalate(now);
+            audit.record("payment_attempt", attemptId, Actor.provider(a.getProvider()), "PROVIDER_DATA_MISMATCH", Map.of("field", mismatch, "source", source));
+            return new ApplyResult(TransitionResult.NO_OP, true, false);
+        }
+        if (a.getProviderReference() == null) a.bindProviderReference(snap.providerReference());
+        var t = applyStatus(locked, snap.status(), source, now);
+        // Recovery evidence (reversal/refund) is applied in Task 3.4.
+        return new ApplyResult(t, false, a.isCreditEligible());
+    }
+
+    /** No-op unless the attempt is still credit-eligible (it may have been credited or moved into a recovery meanwhile). */
+    @Transactional
+    public void markCreditFailed(UUID attemptId, String reason) {
+        var a = locks.lockAttempt(attemptId).attempt(); var now = clock.instant();
+        if (!a.isCreditEligible()) return;
+        a.markCreditException(now, now.plus(props.unknownRecheck()));
+        audit.record("payment_attempt", attemptId, Actor.SYSTEM, "WALLET_CREDIT_FAILED", Map.of("reason", reason));
+    }
+
+    private TransitionResult applyStatus(LockedAttempt locked, ProviderStatus reported, String source, Instant now) {
+        var a = locked.attempt(); var id = a.getId(); var provider = Actor.provider(a.getProvider());
+        var current = a.getProviderStatus();
+        var t = a.applyProviderStatus(reported, now);
+        switch (t) {
+            case APPLIED -> {
+                if (reported == ProviderStatus.FAILED) freeIntent(locked, now);
+                audit.record("payment_attempt", id, provider, "PROVIDER_STATUS_" + reported, Map.of("source", source));
+            }
+            case CONFLICT -> {
+                a.escalate(now);
+                audit.record("payment_attempt", id, provider, "PROVIDER_STATUS_CONFLICT",
+                             Map.of("current", current.name(), "reported", reported.name(), "source", source));
+            }
+            case REJECTED_REGRESSION -> audit.record("payment_attempt", id, provider, "STALE_STATUS_IGNORED",
+                                                     Map.of("current", current.name(), "reported", reported.name(), "source", source));
+            case NO_OP -> {}
+        }
+        return t;
+    }
+
+    /**
+     * A verified FAILED resolves the pending reconciliation an indeterminate initiation opened, and frees the intent for a
+     * new attempt — but only a cleanly failed one: an escalated/refunding attempt keeps the intent blocked.
+     */
+    private static void freeIntent(LockedAttempt locked, Instant now) {
+        var a = locked.attempt();
+        if (a.getRecoveryStatus() == RecoveryStatus.RECONCILIATION_PENDING) a.setRecovery(RecoveryStatus.NONE, now);
+        if (a.getRecoveryStatus() == RecoveryStatus.NONE) locked.intent().reopen(now);
+    }
+
+    private static String mismatch(PaymentAttempt a, ProviderPaymentSnapshot s) {
+        if (!a.getId().toString().equals(s.merchantReference())) return "merchantReference";
+        if (a.getAmountPaise() != s.amountPaise()) return "amountPaise";
+        if (!a.getCurrency().equals(s.currency())) return "currency";
+        if (a.getProviderReference() != null && !a.getProviderReference().equals(s.providerReference())) return "providerReference";
+        return null;
+    }
+}

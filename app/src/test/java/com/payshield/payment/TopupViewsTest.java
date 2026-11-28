@@ -100,4 +100,36 @@ class TopupViewsTest {
         assertThat(v.view()).isEqualTo(CustomerView.FAILED);
         assertThat(v.canPay()).isTrue();
     }
+
+    /** Defensive: an intent that is neither payable nor explained by an attempt must never read "Ready to pay" with canPay=false. */
+    @Test void payingIntentWithoutAttemptIsNotShownAsReadyToPay() {
+        var i = intent();
+        i.markPaying(T0);
+        var v = TopupViews.of(i, null, T0.plusSeconds(1));
+        assertThat(v.view()).isEqualTo(CustomerView.UNDER_REVIEW);
+        assertThat(v.canPay()).isFalse();
+    }
+
+    @Test void closedIntentWithoutAttemptPastExpiryShowsExpired() {
+        var i = intent();
+        i.close(T0);
+        var v = TopupViews.of(i, null, EXPIRY);
+        assertThat(v.view()).isEqualTo(CustomerView.EXPIRED);
+        assertThat(v.canPay()).isFalse();
+    }
+
+    /** Hand-off from 1.8: an indeterminate initiation later verified FAILED is cleanly failed once recovery is NONE. */
+    @Test void indeterminateThenVerifiedFailedFreesTheIntent() {
+        var i = intent();
+        var a = PaymentAttempt.start(i, null, "simupi", T0);
+        i.markPaying(T0);
+        a.indeterminate(T0, T0.plusSeconds(5));
+        a.applyProviderStatus(ProviderStatus.FAILED, T0.plusSeconds(6));
+        assertThat(TopupViews.of(i, a, T0.plusSeconds(6)).canPay()).as("still RECONCILIATION_PENDING").isFalse();
+        a.setRecovery(RecoveryStatus.NONE, T0.plusSeconds(6));
+        i.reopen(T0.plusSeconds(6));
+        var v = TopupViews.of(i, a, T0.plusSeconds(6));
+        assertThat(v.view()).isEqualTo(CustomerView.FAILED);
+        assertThat(v.canPay()).isTrue();
+    }
 }

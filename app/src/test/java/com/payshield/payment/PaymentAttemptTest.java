@@ -147,6 +147,21 @@ class PaymentAttemptTest {
         assertThat(a.getRecoveryStatus()).isEqualTo(RecoveryStatus.ESCALATED);
     }
 
+    /** A credit failure must not quietly de-escalate (or override a money-returning recovery). */
+    @Test void markCreditExceptionKeepsEscalation() {
+        var a = in(ProviderStatus.SUCCEEDED, WalletStatus.NOT_CREDITED, RecoveryStatus.ESCALATED);
+        a.markCreditException(T1, T2);
+        assertThat(a.getWalletStatus()).isEqualTo(WalletStatus.CREDIT_EXCEPTION);
+        assertThat(a.getRecoveryStatus()).isEqualTo(RecoveryStatus.ESCALATED);
+        assertThat(a.getNextCheckAt()).isEqualTo(T2);
+    }
+
+    @Test void markCreditExceptionOpensReconciliationFromNone() {
+        var a = in(ProviderStatus.SUCCEEDED, WalletStatus.NOT_CREDITED, RecoveryStatus.NONE);
+        a.markCreditException(T1, T2);
+        assertThat(a.getRecoveryStatus()).isEqualTo(RecoveryStatus.RECONCILIATION_PENDING);
+    }
+
     @Test void markWalletCreditedRefusesIneligibleAttempt() {
         assertThatThrownBy(() -> fresh().markWalletCredited(T1)).isInstanceOf(IllegalStateException.class);
         var credited = in(ProviderStatus.SUCCEEDED, WalletStatus.CREDITED, RecoveryStatus.NONE);

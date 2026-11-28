@@ -123,8 +123,10 @@ public class PaymentAttempt {
         if (recoveryStatus == RecoveryStatus.RECONCILIATION_PENDING) recoveryStatus = RecoveryStatus.NONE;
         nextCheckAt = null;
     }
+    /** Opens reconciliation from NONE only: a credit failure never de-escalates or overrides a money-returning recovery. */
     public void markCreditException(Instant now, Instant nextCheck) {
-        walletStatus = WalletStatus.CREDIT_EXCEPTION; recoveryStatus = RecoveryStatus.RECONCILIATION_PENDING; nextCheckAt = nextCheck; updatedAt = now;
+        walletStatus = WalletStatus.CREDIT_EXCEPTION; nextCheckAt = nextCheck; updatedAt = now;
+        if (recoveryStatus == RecoveryStatus.NONE) recoveryStatus = RecoveryStatus.RECONCILIATION_PENDING;
     }
     /** Only a credit can be reversed. */
     public void markWalletReversed(Instant now) {
