@@ -100,6 +100,19 @@ class WalletCreditConcurrencyIT extends IntegrationTestBase {
         assertThat(audits(a)).isZero();
     }
 
+    /** Week-1 hard stop, enforced under the row locks: an escalated attempt is never credited automatically. */
+    @Test void refusesEscalatedAttempt() {
+        var g = fx.succeededUncredited(50_000);
+        jdbc.sql("update payment_attempts set recovery_status = 'ESCALATED' where id = ?").param(g.attemptId()).update();
+        assertThat(credit.creditVerifiedAttempt(g.attemptId())).isEqualTo(Outcome.NOT_ELIGIBLE);
+        assertThat(fx.balance(g.walletId())).isZero();
+        assertThat(fx.entries(g.attemptId(), "CREDIT")).isZero();
+        assertThat(intentStatus(g.intentId())).isEqualTo("PAYING");
+        assertThat(audits(g.attemptId())).isZero();
+        assertThat(jdbc.sql("select wallet_status from payment_attempts where id = ?").param(g.attemptId()).query(String.class).single())
+            .isEqualTo("NOT_CREDITED");
+    }
+
     /** The retry path after a failed credit: reconciliation re-runs the same exactly-once credit and resolves the case. */
     @Test void creditsAnAttemptRecoveringFromCreditException() {
         var g = fx.succeededUncredited(50_000);

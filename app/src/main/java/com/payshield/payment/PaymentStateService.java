@@ -49,12 +49,13 @@ public class PaymentStateService {
             case InitiationResult.Accepted acc -> {
                 if (a.getProviderStatus() == ProviderStatus.FAILED) {
                     if (a.getProviderReference() == null) a.bindProviderReference(acc.providerReference());
-                    a.escalate(now);
+                    escalate(a, now);
                     if (locked.intent().getStatus() == IntentStatus.OPEN) locked.intent().markPaying(now);   // no new attempt meanwhile
                     audit.record("payment_attempt", attemptId, provider, "INITIATION_ACCEPTED_AFTER_FAILED", Map.of("reportedStatus", acc.status().name()));
                     return false;
                 }
                 if (a.accepted(acc.providerReference(), now, now.plus(props.confirmationDeadline())) == TransitionResult.CONFLICT) {
+                    keepDue(a, now);
                     audit.record("payment_attempt", attemptId, provider, "PROVIDER_REFERENCE_CONFLICT", Map.of("source", "INITIATION"));
                     return false;
                 }
@@ -66,6 +67,7 @@ public class PaymentStateService {
             case InitiationResult.Rejected rej -> {
                 var t = a.rejected(now);
                 if (t == TransitionResult.APPLIED) freeIntent(locked, now);
+                else if (t == TransitionResult.CONFLICT) keepDue(a, now);
                 audit.record("payment_attempt", attemptId, provider, t == TransitionResult.CONFLICT ? "INITIATION_REJECTED_CONFLICT" : "INITIATION_REJECTED",
                              Map.of("reason", rej.reason(), "transition", t.name()));
             }
@@ -83,7 +85,7 @@ public class PaymentStateService {
         var locked = locks.lockAttempt(attemptId); var a = locked.attempt(); var now = clock.instant();
         var mismatch = mismatch(a, snap);
         if (mismatch != null) {
-            a.escalate(now);
+            escalate(a, now);
             audit.record("payment_attempt", attemptId, Actor.provider(a.getProvider()), "PROVIDER_DATA_MISMATCH", Map.of("field", mismatch, "source", source));
             return new ApplyResult(TransitionResult.NO_OP, true, false);
         }
@@ -124,7 +126,7 @@ public class PaymentStateService {
                 audit.record("payment_attempt", id, provider, "PROVIDER_STATUS_" + reported, Map.of("source", source));
             }
             case CONFLICT -> {
-                a.escalate(now);
+                escalate(a, now);
                 audit.record("payment_attempt", id, provider, "PROVIDER_STATUS_CONFLICT",
                              Map.of("current", current.name(), "reported", reported.name(), "source", source));
             }
@@ -138,6 +140,14 @@ public class PaymentStateService {
             a.setRecovery(RecoveryStatus.NONE, now);
         return t;
     }
+
+    private static void escalate(PaymentAttempt a, Instant now) { a.escalate(now); keepDue(a, now); }
+
+    /**
+     * An escalated attempt must stay visible to the due-sweep (Week-3 case opener) even when a terminal status cleared
+     * next_check_at; an already scheduled check is kept.
+     */
+    private static void keepDue(PaymentAttempt a, Instant now) { if (a.getNextCheckAt() == null) a.scheduleCheck(now); }
 
     private static boolean creditDue(PaymentAttempt a) { return a.getRecoveryStatus() != RecoveryStatus.ESCALATED && a.isCreditEligible(); }
 

@@ -4,6 +4,7 @@ import com.payshield.common.audit.Actor;
 import com.payshield.common.audit.AuditLog;
 import com.payshield.common.error.PayShieldException;
 import com.payshield.payment.PaymentLocks;
+import com.payshield.payment.state.RecoveryStatus;
 import com.payshield.payment.state.WalletStatus;
 import java.time.Clock;
 import java.util.Map;
@@ -35,7 +36,8 @@ public class WalletCreditService {
         var locked = locks.lockAttempt(attemptId);
         var attempt = locked.attempt();
         if (attempt.getWalletStatus() == WalletStatus.CREDITED) return Outcome.ALREADY_CREDITED;
-        if (!attempt.isCreditEligible()) return Outcome.NOT_ELIGIBLE;
+        // Week-1 hard stop (docs/decisions.md): every escalation is contradicted evidence, so no automatic credit.
+        if (!attempt.isCreditEligible() || attempt.getRecoveryStatus() == RecoveryStatus.ESCALATED) return Outcome.NOT_ELIGIBLE;
         faultHook.beforeCredit(attempt);
         var wallet = wallets.findByIdForUpdate(attempt.getWalletId()).orElseThrow(PayShieldException::notFound);
         var now = clock.instant();

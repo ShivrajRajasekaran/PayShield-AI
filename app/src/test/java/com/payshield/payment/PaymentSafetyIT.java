@@ -165,10 +165,25 @@ class PaymentSafetyIT extends PaymentApiTestSupport {
         assertThat(attemptColumn(attempt, "provider_status")).isEqualTo("FAILED");
         assertThat(attemptColumn(attempt, "initiation_outcome")).isEqualTo("INDETERMINATE");
         assertThat(audits(attempt, "INITIATION_ACCEPTED_AFTER_FAILED")).isEqualTo(1);
+        assertThat(attemptColumn(attempt, "next_check_at")).as("escalated attempt stays visible to the due-sweep").isNotNull();
         assertThat(view(intent)).contains("\"view\":\"UNDER_REVIEW\"").contains("\"canPay\":false");
         stubAccepted("PENDING");
         pay(intent).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("INTENT_NOT_PAYABLE"));
         assertThat(attempts(intent)).isEqualTo(1);
+    }
+
+    /** A terminal conflict (FAILED, then SUCCEEDED reported) escalates; FAILED had cleared next_check_at, so it is re-set. */
+    @Test void terminalConflictEscalatesAndStaysDue() throws Exception {
+        PROVIDER.stubFor(post("/sim/v1/payments").willReturn(aResponse().withStatus(400)));
+        String intent = createIntent(50_000);
+        pay(intent).andExpect(jsonPath("$.view").value("FAILED"));
+        String attempt = attemptId(intent);
+        assertThat(attemptColumn(attempt, "next_check_at")).isNull();
+        settlement.settle(UUID.fromString(attempt), snapshot(attempt, "SIM-CONF0001", ProviderStatus.SUCCEEDED), "WEBHOOK");
+        assertThat(attemptColumn(attempt, "recovery_status")).isEqualTo("ESCALATED");
+        assertThat(attemptColumn(attempt, "next_check_at")).isNotNull();
+        assertThat(audits(attempt, "PROVIDER_STATUS_CONFLICT")).isEqualTo(1);
+        assertThat(fx.balance(wallet)).isZero();
     }
 
     /** A webhook handler must not wrap settlement in its own transaction: the credit must commit separately. */
