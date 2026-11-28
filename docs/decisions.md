@@ -160,6 +160,14 @@ App `RestClient`: connect 1 s, read 3 s. Status-poll backoff 5 s → 10 s → 20
 
 ## Open items (not blocking the plan)
 
+- **Simulator contract details (Task 1.9 review, 2026-11-28).**
+  - A 409 carries `{"error":"IDEMPOTENCY_KEY_REUSED"}` (same key, different body) or `{"error":"MERCHANT_REFERENCE_IN_USE"}` (same merchant reference under another key).
+  - A 200 replay returns the payment's **current** state (it may already be SUCCEEDED or FAILED), not the original 201 body.
+  - `merchantReference` must match `[A-Za-z0-9-]{8,64}`.
+  - Before the Week-2 chaos work:
+    - Seed determinism must be per payment (a `SplittableRandom` derived from the seed and the merchant reference), not in arrival order, and needs a test.
+    - Webhook delivery needs bounded concurrency (semaphore) and ±20 % backoff jitter.
+    - Each payment needs an explicit delivery-order policy, so a SUCCEEDED retry still in backoff can't arrive after a later REVERSED event.
 - **Escalated-but-credited display (decided 2026-11-27, revisit in Week 3).** `CustomerView.derive(SUCCEEDED, CREDITED, ESCALATED)` shows **Completed**. The common path is benign: an attempt stays UNKNOWN for 30 min, gets escalated, and is later verified and credited. Limitation: `derive` cannot tell that case from a *contradicted* success (provider reports FAILED after the credit, or a verified reversal exceeds the wallet balance). Reconciliation (Tasks 3.4/3.5) must record an escalation reason, so disputed cases render **Under review** and benign ones clear the escalation once credited.
 
 - Re-tune D3 band cut-offs from the Week-2 validation PR curve; record the final values here.
