@@ -28,8 +28,8 @@
         <button type="button" class="btn btn-outline-secondary btn-sm" data-amount="1000">₹1,000</button>
       </div>
       <div class="ps-row mb-3">
-        <span class="text-secondary"><i class="bi bi-phone" aria-hidden="true"></i> Payment method: UPI</span>
-        <span class="ps-pill ps-pill--neutral">Simulation</span>
+        <span class="text-secondary"><i class="bi bi-phone" aria-hidden="true"></i> Payment method: <span th:text="${@payMethod.label(null)}">UPI · Simulation</span></span>
+        <span th:if="${@payMethod.badge(null) != null}" class="ps-pill ps-pill--neutral" th:text="${@payMethod.badge(null)}">Simulation</span>
       </div>
       <button type="submit" class="btn btn-primary btn-lg w-100" data-testid="check-health">
         <span class="spinner-border spinner-border-sm" aria-hidden="true" hidden></span>

@@ -67,6 +67,9 @@ function init(page) {
     announce('Sending your payment request.');
     try {
       await api(`${url}/pay`, { method: 'POST', body: { acknowledgeRisk: risk?.acknowledged() ?? false }, idempotencyKey: payKey });
+      // A gateway payment (Razorpay) now waits for the customer in the gateway's own window; the simulator needs nothing more.
+      const checkout = await checkoutDetails();
+      if (checkout) { openCheckout(checkout).catch(() => reload(true)); return; }
       reload(true);
     } catch (err) {
       // State moved on: expired/already paying, or an earlier (unanswered) request with this key already reached the server.
@@ -78,6 +81,60 @@ function init(page) {
       showError(pageError, err.code === 'NETWORK' ? `${err.message} Trying again is safe: it continues this same top-up.` : err.message);
     }
   });
+
+  // ---------------------------------------------------------------------------------------------- Razorpay Checkout
+  // The server says whether a gateway payment waits for the customer (404 = nothing to complete). Money is never credited
+  // from the browser: the confirm call only hands Checkout's signed result to the server, which asks Razorpay itself.
+  async function checkoutDetails() {
+    try { return await api(`${url}/checkout`); } catch { return null; }
+  }
+  function loadCheckoutScript() {
+    if (window.Razorpay) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error('Razorpay could not be reached.'));
+      document.head.append(s);
+    });
+  }
+  async function openCheckout(co) {
+    try {
+      await loadCheckoutScript();
+    } catch (err) {
+      showError(pageError, `${err.message} Your payment has not been charged; try "Complete payment" again in a moment.`);
+      throw err;
+    }
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--ps-primary').trim();
+    const rzp = new window.Razorpay({
+      key: co.keyId, order_id: co.orderId, amount: co.amountPaise, currency: co.currency, name: co.name,
+      description: co.testMode ? 'Wallet top-up (test mode: no real money)' : 'Wallet top-up',
+      theme: accent ? { color: accent } : undefined,
+      handler: async (resp) => {
+        announce('Payment received by Razorpay. Confirming it.');
+        try {
+          await api(`${url}/checkout/confirm`, { method: 'POST', body: {
+            razorpayPaymentId: resp.razorpay_payment_id, razorpayOrderId: resp.razorpay_order_id, razorpaySignature: resp.razorpay_signature } });
+        } catch { /* the webhook and reconciliation still settle it; the page shows the verified state */ }
+        reload(true);
+      },
+      modal: { ondismiss: () => reload(true) },
+    });
+    rzp.open();
+  }
+  const complete = document.getElementById('complete-payment');
+  if (complete) {
+    checkoutDetails().then((co) => {
+      if (!co) return;
+      complete.hidden = false;
+      document.getElementById('complete-hint').hidden = false;
+      complete.addEventListener('click', () => {
+        if (isBusy(complete)) return;
+        busy(complete, true);
+        openCheckout(co).catch(() => busy(complete, false));
+      });
+    });
+  }
 
   const check = document.getElementById('check-status');
   const hint = document.getElementById('check-hint');

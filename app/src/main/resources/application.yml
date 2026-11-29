@@ -67,6 +67,14 @@ payshield:
     tolerance: 300s                  # replay window for the signed timestamp, either direction
     max-body-bytes: 65536
     rejection-retention: 7d          # refused (unauthenticated) deliveries; purged hourly in bounded batches
+  # Where NEW payments go (each attempt keeps its own provider for lookups): simupi | razorpay
+  provider.default: ${PAYSHIELD_PROVIDER_DEFAULT:simupi}
+  provider.razorpay:
+    enabled: ${PAYSHIELD_RAZORPAY_ENABLED:false}
+    key-id: ${RAZORPAY_KEY_ID:}
+    key-secret: ${RAZORPAY_KEY_SECRET:}
+    webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}       # Razorpay dashboard > Webhooks; blank = webhooks refused (lookups still settle)
+    abandon-after: 20m                                # an order nobody paid counts as failed after this (no money moved)
   provider.simupi:
     base-url: ${SIM_BASE_URL:http://localhost:8090}
     api-key: ${SIM_API_KEY:}

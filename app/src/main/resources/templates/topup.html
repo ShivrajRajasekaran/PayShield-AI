@@ -18,7 +18,8 @@
 
     <dl class="ps-facts">
       <div><dt>Created</dt><dd th:text="${@fmt.dateTime(topup.createdAt)}">27 Nov 2026, 14:05 IST</dd></div>
-      <div><dt>Method</dt><dd>UPI · Simulation</dd></div>
+      <div th:with="prov=${topup.attempt?.provider}"><dt>Method</dt><dd data-testid="pay-method"><span th:text="${@payMethod.label(prov)}">UPI · Simulation</span>
+        <span th:if="${@payMethod.badge(prov) != null}" class="ps-pill ps-pill--neutral ms-1" th:text="${@payMethod.badge(prov)}">Simulation</span></dd></div>
       <div th:if="${topup.attempt != null}"><dt>Reference</dt>
         <dd th:if="${topup.attempt.providerReference != null}"><span th:replace="~{fragments/components :: ref(${topup.attempt.providerReference})}"></span></dd>
         <dd th:if="${topup.attempt.providerReference == null}" class="text-secondary">Not assigned yet</dd></div>
@@ -34,7 +35,11 @@
   <div th:if="${topup.view.name() == 'UNDER_REVIEW'}" class="ps-banner ps-banner--warning" data-testid="support-note">
     <i class="bi bi-life-preserver" aria-hidden="true"></i>
     <p>Our team will update this page when the review is done; you don’t need to do anything.</p></div>
-  <section class="ps-card" th:if="${controls.checkable}" aria-label="Payment status check">
+  <section class="ps-card ps-stack" th:if="${controls.checkable}" aria-label="Payment status check">
+    <!--/* Shown by topup.js only while a Razorpay payment waits for the customer (e.g. they closed the payment window). */-->
+    <button type="button" class="btn btn-primary btn-lg w-100" id="complete-payment" data-testid="complete-payment" hidden>
+      <span class="spinner-border spinner-border-sm" aria-hidden="true" hidden></span><span data-label>Complete payment</span></button>
+    <p class="ps-hint" id="complete-hint" data-testid="complete-hint" hidden>Not finished, or the bank declined it? Continue here: it is the same payment, so you can’t be charged twice.</p>
     <button type="button" class="btn btn-outline-secondary w-100" id="check-status" data-testid="check-status" aria-describedby="check-hint">
       <span class="spinner-border spinner-border-sm" aria-hidden="true" hidden></span><span data-label>Check status</span></button>
     <p id="check-hint" class="ps-hint" data-testid="check-hint"></p>
@@ -123,7 +128,7 @@
           <span class="spinner-border spinner-border-sm" aria-hidden="true" hidden></span><span data-label>Recheck</span></button>
       </div>
       <p class="ps-countdown" id="risk-countdown" data-testid="risk-countdown"></p>
-      <p class="ps-risk-foot"><span id="risk-basis">Assessed by</span> <span id="risk-model" class="ps-ref" data-testid="risk-model"></span> · UPI (simulation) · not a guarantee</p>
+      <p class="ps-risk-foot"><span id="risk-basis">Assessed by</span> <span id="risk-model" class="ps-ref" data-testid="risk-model"></span> · <span th:text="${@payMethod.label(null)}">UPI · Simulation</span> · not a guarantee</p>
     </div>
   </section>
 

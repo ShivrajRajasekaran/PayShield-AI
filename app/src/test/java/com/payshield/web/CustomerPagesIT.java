@@ -36,7 +36,7 @@ class CustomerPagesIT extends IntegrationTestBase {
            .andExpect(content().string(containsString("data-min-paise=\"100\"")))
            .andExpect(content().string(containsString("data-max-paise=\"1000000\"")))
            .andExpect(content().string(containsString("Between ₹1.00 and ₹10,000.00.")))
-           .andExpect(content().string(containsString("Payment method: UPI")))
+           .andExpect(content().string(containsString("Payment method: <span>UPI · Simulation</span>")))
            .andExpect(content().string(containsString("No top-ups yet")))
            .andExpect(cspClean());
     }

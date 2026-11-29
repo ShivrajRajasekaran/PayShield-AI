@@ -41,9 +41,16 @@ public class SecurityConfig {
     static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
         + "connect-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'";
     static final String DOCS_UI_CSP = CSP.replace("style-src 'self';", "style-src 'self' 'unsafe-inline';");
+    /** Top-up pages with Razorpay on: its Checkout script, the payment frame it opens, and its telemetry/assets. Still no inline script. */
+    static final String CHECKOUT_CSP = CSP
+        .replace("script-src 'self';", "script-src 'self' https://checkout.razorpay.com;")
+        .replace("img-src 'self' data:;", "img-src 'self' data: https://*.razorpay.com;")
+        .replace("connect-src 'self';", "connect-src 'self' https://*.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com;");
 
     @Bean
-    SecurityFilterChain web(HttpSecurity http, LoginThrottle throttle, RateLimitProperties limits, Clock clock) throws Exception {
+    SecurityFilterChain web(HttpSecurity http, LoginThrottle throttle, RateLimitProperties limits, Clock clock,
+                            @org.springframework.beans.factory.annotation.Value("${payshield.provider.razorpay.enabled:false}") boolean razorpay)
+            throws Exception {
         var loginThrottle = new LoginThrottleFilter(throttle);   // brute-force brake on POST /login (after CSRF, before the password check)
         // per-client API budgets (prod): after authorisation, so an anonymous flood is refused before it costs a budget lookup
         if (limits.enabled())
@@ -54,6 +61,8 @@ public class SecurityConfig {
                                                   PathPatternRequestMatcher.withDefaults().matcher("/v3/api-docs/**"));
         RequestMatcher docsUi = new OrRequestMatcher(PathPatternRequestMatcher.withDefaults().matcher("/swagger-ui/**"),
                                                      PathPatternRequestMatcher.withDefaults().matcher("/swagger-ui.html"));
+        // only when Razorpay is on, and only the top-up pages: everywhere else keeps the strict policy
+        RequestMatcher checkoutPages = razorpay ? PathPatternRequestMatcher.withDefaults().matcher("/topups/**") : request -> false;
         var deniedHandlers = new LinkedHashMap<RequestMatcher, AccessDeniedHandler>();
         deniedHandlers.put(api, SecurityConfig::apiAccessDenied);
         var pageDenied = new AccessDeniedHandlerImpl();
@@ -92,7 +101,8 @@ public class SecurityConfig {
             // exactly ONE Content-Security-Policy per response: two headers would be intersected by the browser
             .headers(h -> h
                 .addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(docsUi, new StaticHeadersWriter("Content-Security-Policy", DOCS_UI_CSP)))
-                .addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(new NegatedRequestMatcher(docsUi),
+                .addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(checkoutPages, new StaticHeadersWriter("Content-Security-Policy", CHECKOUT_CSP)))
+                .addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(new NegatedRequestMatcher(new OrRequestMatcher(docsUi, checkoutPages)),
                                                                           new StaticHeadersWriter("Content-Security-Policy", CSP)))
                 .referrerPolicy(r -> r.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
                 .frameOptions(f -> f.deny()))

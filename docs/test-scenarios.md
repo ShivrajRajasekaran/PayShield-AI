@@ -58,6 +58,19 @@ Every scenario asserts the API response **and** the database state (ledger entri
 | Password guessing | 5 free failures, then a 30 s cooldown doubling to 15 min; the right password is refused while it lasts; unknown emails throttled identically; bounded memory | Unit `LoginThrottleTest` · IT `LoginFlowIT.repeatedFailuresLockTheAccountTemporarily`, `unknownEmailIsThrottledLikeARealOne` |
 | Unauthenticated webhook spam | Refused deliveries are purged after the retention window (7 days) | IT `WebhookIT.refusedDeliveriesArePurgedAfterTheRetentionWindow` |
 
+## Razorpay provider
+
+Razorpay's API is played by WireMock; the same rules as the simulator apply (one credit, monotonic state, no lock across HTTP).
+
+| Behaviour | Tests |
+|---|---|
+| Pay creates an order (Basic auth, amount and receipt echoed); Checkout gets only the public key id and that order, owner-only | IT `RazorpayFlowIT.payCreatesAnOrderAndCheckoutGetsOnlyThePublicKeyAndThatOrder`, `checkoutIsOwnerOnly` |
+| The browser callback is a trigger: credit only after Razorpay reports **captured**; an authorization alone stays pending | IT `RazorpayFlowIT.validCheckoutCallbackCreditsOnlyAfterRazorpaySaysCaptured`, `aValidSignatureIsNotEnoughWhileRazorpayOnlyHasAnAuthorization` |
+| Forged signatures, another order's id, the key secret used as webhook secret, a body changed after signing: refused, Razorpay not asked | IT `RazorpayFlowIT.forgedOrMismatchedCheckoutCallbacksAreRefusedWithoutAskingRazorpay`, `unsignedOrWronglySignedWebhooksAreRefusedAndChangeNothing` · Unit `RazorpaySignaturesTest` |
+| Signed webhooks: redelivery and a second event type for the same order credit once; an unknown order is quarantined | IT `RazorpayFlowIT.signedWebhookCreditsOnceAndDuplicatesAreHarmless`, `webhookForAnOrderWeNeverMadeIsQuarantinedNotCredited` |
+| An unpaid order fails only after the 20-minute window; a Razorpay outage never fails a payment | IT `RazorpayFlowIT.anOrderNobodyPaysFailsOnlyAfterTheAbandonWindowAndNoMoneyMoves`, `razorpayOutageLeavesThePaymentPendingNeverFailed` · Unit `RazorpayStatusMappingTest` |
+| Top-up pages alone allow Razorpay's script and frame (still no inline script) and name the real method ("Test mode") | IT `RazorpayFlowIT.topupPageAllowsRazorpayCheckoutAndSaysWhatTheCustomerIsUsing` |
+
 ## Mutation check
 
 Several of these tests passed on their first run because the behaviour already existed. To prove they can fail, two mutations were applied and then reverted (2026-11-28):

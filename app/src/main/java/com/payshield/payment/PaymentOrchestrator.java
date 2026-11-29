@@ -4,7 +4,7 @@ import com.payshield.common.audit.Actor;
 import com.payshield.common.audit.AuditLog;
 import com.payshield.common.error.ErrorCode;
 import com.payshield.common.error.PayShieldException;
-import com.payshield.payment.provider.PaymentProvider;
+import com.payshield.payment.provider.PaymentProviders;
 import com.payshield.payment.provider.ProviderPaymentRequest;
 import com.payshield.risk.Gate;
 import com.payshield.risk.RiskService;
@@ -26,14 +26,14 @@ public class PaymentOrchestrator {
     private record Prepared(PaymentAttempt attempt, PayOutcome outcome) {}
 
     private final TopupIntentRepository intents; private final PaymentAttemptRepository attempts; private final PaymentRequests requests;
-    private final PaymentProvider provider; private final PaymentStateService state; private final PaymentSettlement settlement;
+    private final PaymentProviders providers; private final PaymentStateService state; private final PaymentSettlement settlement;
     private final PaymentProperties props; private final TransactionTemplate tx; private final AuditLog audit; private final Clock clock;
     private final RiskService risk;
 
-    PaymentOrchestrator(TopupIntentRepository intents, PaymentAttemptRepository attempts, PaymentRequests requests, PaymentProvider provider,
+    PaymentOrchestrator(TopupIntentRepository intents, PaymentAttemptRepository attempts, PaymentRequests requests, PaymentProviders providers,
                         PaymentStateService state, PaymentSettlement settlement, PaymentProperties props, TransactionTemplate tx,
                         AuditLog audit, Clock clock, RiskService risk) {
-        this.intents = intents; this.attempts = attempts; this.requests = requests; this.provider = provider; this.state = state;
+        this.intents = intents; this.attempts = attempts; this.requests = requests; this.providers = providers; this.state = state;
         this.settlement = settlement; this.props = props; this.tx = tx; this.audit = audit; this.clock = clock; this.risk = risk;
     }
 
@@ -50,7 +50,7 @@ public class PaymentOrchestrator {
         var prepared = tx.execute(s -> prepare(customerId, intentId, idempotencyKey, acknowledgeRisk));
         if (prepared.outcome() != PayOutcome.STARTED) return prepared.outcome();   // the existing attempt stands as it is
         var a = prepared.attempt();
-        var result = provider.initiate(new ProviderPaymentRequest(a.getId().toString(), a.getAmountPaise(), a.getCurrency()), a.getIdempotencyKey());
+        var result = providers.of(a.getProvider()).initiate(new ProviderPaymentRequest(a.getId().toString(), a.getAmountPaise(), a.getCurrency()), a.getIdempotencyKey());
         if (state.recordInitiation(a.getId(), result)) settlement.creditSafely(a.getId());
         return PayOutcome.STARTED;
     }
@@ -68,7 +68,7 @@ public class PaymentOrchestrator {
         if (live.isPresent()) return new Prepared(live.get(), PayOutcome.JOINED);
         if (!intent.isPayable(now)) throw new PayShieldException(ErrorCode.INTENT_NOT_PAYABLE, "This top-up can no longer be paid.");
         UUID assessmentId = riskGate(customerId, intentId, acknowledgeRisk, now);
-        var start = PaymentAttempt.start(intent, assessmentId, provider.name(), now);
+        var start = PaymentAttempt.start(intent, assessmentId, providers.forNewPayments().name(), now);
         // Lease for the first send (a re-send waits for it) and due-sweep safety net if we die before recording the answer.
         start.scheduleCheck(now.plus(props.notFoundGrace()));
         var attempt = attempts.saveAndFlush(start);

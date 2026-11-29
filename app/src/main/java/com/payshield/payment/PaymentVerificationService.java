@@ -2,7 +2,7 @@ package com.payshield.payment;
 
 import com.payshield.common.error.PayShieldException;
 import com.payshield.payment.provider.LookupResult;
-import com.payshield.payment.provider.PaymentProvider;
+import com.payshield.payment.provider.PaymentProviders;
 import com.payshield.payment.provider.ProviderPaymentRequest;
 import com.payshield.payment.state.ProviderStatus;
 import com.payshield.payment.state.RecoveryStatus;
@@ -15,12 +15,17 @@ import org.springframework.stereotype.Service;
 public class PaymentVerificationService {
     public enum Outcome { UPDATED, REINITIATED, PROVIDER_UNAVAILABLE, NO_CHANGE }
 
-    private final PaymentAttemptRepository attempts; private final PaymentProvider provider; private final PaymentSettlement settlement;
+    private final PaymentAttemptRepository attempts; private final PaymentProviders providers; private final PaymentSettlement settlement;
     private final PaymentStateService state;
 
-    PaymentVerificationService(PaymentAttemptRepository attempts, PaymentProvider provider, PaymentSettlement settlement,
+    PaymentVerificationService(PaymentAttemptRepository attempts, PaymentProviders providers, PaymentSettlement settlement,
                                PaymentStateService state) {
-        this.attempts = attempts; this.provider = provider; this.settlement = settlement; this.state = state;
+        this.attempts = attempts; this.providers = providers; this.settlement = settlement; this.state = state;
+    }
+
+    /** Always the provider this attempt was made with, with the reference it recorded at initiation. */
+    private LookupResult lookup(PaymentAttempt a) {
+        return providers.of(a.getProvider()).lookup(a.getId().toString(), a.getProviderReference());
     }
 
     /**
@@ -32,7 +37,7 @@ public class PaymentVerificationService {
         var a = attempts.findById(attemptId).orElseThrow(PayShieldException::notFound);
         if (a.getRecoveryStatus() == RecoveryStatus.ESCALATED || isResolved(a)) return Outcome.NO_CHANGE;
         if (a.isCreditEligible()) { settlement.creditSafely(attemptId); return Outcome.UPDATED; }
-        return switch (provider.lookup(attemptId.toString())) {
+        return switch (lookup(a)) {
             case LookupResult.Found f -> { settlement.settle(attemptId, f.snapshot(), "LOOKUP"); yield Outcome.UPDATED; }
             case LookupResult.NotFound nf -> reinitiateIfSafe(a);
             case LookupResult.Unavailable u -> Outcome.PROVIDER_UNAVAILABLE;
@@ -47,7 +52,7 @@ public class PaymentVerificationService {
     public Outcome verifyRequested(UUID attemptId) {
         var a = attempts.findById(attemptId).orElseThrow(PayShieldException::notFound);
         if (a.getRecoveryStatus() != RecoveryStatus.ESCALATED) return verify(attemptId);
-        return switch (provider.lookup(attemptId.toString())) {
+        return switch (lookup(a)) {
             case LookupResult.Found f -> { settlement.settle(attemptId, f.snapshot(), "ADMIN_RECHECK"); yield Outcome.UPDATED; }
             case LookupResult.NotFound nf -> Outcome.NO_CHANGE;
             case LookupResult.Unavailable u -> Outcome.PROVIDER_UNAVAILABLE;
@@ -69,7 +74,7 @@ public class PaymentVerificationService {
      */
     private Outcome reinitiateIfSafe(PaymentAttempt a) {
         if (!state.claimResend(a.getId())) return Outcome.NO_CHANGE;
-        var result = provider.initiate(new ProviderPaymentRequest(a.getId().toString(), a.getAmountPaise(), a.getCurrency()), a.getIdempotencyKey());
+        var result = providers.of(a.getProvider()).initiate(new ProviderPaymentRequest(a.getId().toString(), a.getAmountPaise(), a.getCurrency()), a.getIdempotencyKey());
         if (state.recordInitiation(a.getId(), result)) settlement.creditSafely(a.getId());
         return Outcome.REINITIATED;
     }

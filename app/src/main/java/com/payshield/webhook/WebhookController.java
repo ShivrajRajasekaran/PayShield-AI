@@ -24,8 +24,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @Tag(name = "Provider webhooks", description = "Signed provider callbacks. Stored before processing, deduplicated, applied monotonically.")
 class WebhookController {
-    private final WebhookInbox inbox; private final WebhookProperties props;
-    WebhookController(WebhookInbox inbox, WebhookProperties props) { this.inbox = inbox; this.props = props; }
+    private final WebhookInbox inbox; private final WebhookProperties props; private final RazorpayWebhookInbox razorpay;
+    WebhookController(WebhookInbox inbox, WebhookProperties props, org.springframework.beans.factory.ObjectProvider<RazorpayWebhookInbox> razorpay) {
+        this.inbox = inbox; this.props = props; this.razorpay = razorpay.getIfAvailable();
+    }
 
     @PostMapping(path = "/api/v1/webhooks/{provider}", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "Receive a provider event", description = "For providers only. The signature is verified over the raw bytes before parsing. "
@@ -37,11 +39,14 @@ class WebhookController {
     ResponseEntity<ProblemDetail> receive(@PathVariable String provider,
                                           @RequestHeader(name = "PayShield-Signature", required = false) String signature,
                                           HttpServletRequest request) throws IOException {
-        if (!WebhookInbox.knows(provider)) return problem(ErrorCode.NOT_FOUND, "Resource not found.");
+        boolean isRazorpay = razorpay != null && com.payshield.payment.provider.razorpay.RazorpayPaymentProvider.NAME.equals(provider);
+        if (!isRazorpay && !WebhookInbox.knows(provider)) return problem(ErrorCode.NOT_FOUND, "Resource not found.");
         if (request.getContentLengthLong() > props.maxBodyBytes()) return tooLarge();
         byte[] body = request.getInputStream().readNBytes(props.maxBodyBytes() + 1);   // a chunked body has no length header
         if (body.length > props.maxBodyBytes()) return tooLarge();
-        return switch (inbox.receive(provider, signature, body)) {
+        var outcome = isRazorpay ? razorpay.receive(request.getHeader("X-Razorpay-Signature"), request.getHeader("x-razorpay-event-id"), body)
+                                 : inbox.receive(provider, signature, body);
+        return switch (outcome) {
             case ACCEPTED, DUPLICATE -> ResponseEntity.ok().build();
             case UNAUTHENTICATED -> problem(ErrorCode.UNAUTHENTICATED, "Webhook signature verification failed.");
             case MALFORMED -> problem(ErrorCode.VALIDATION_FAILED, "Webhook payload is not a valid event.");

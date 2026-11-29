@@ -34,3 +34,15 @@ services:
         generateValue: true
       - key: PAYSHIELD_DEMO_CUSTOMER_PASSWORD
         generateValue: true
+      # --- Razorpay (DEPLOYMENT.md, "Real payments with Razorpay"): set in the Dashboard, never in Git. Leave
+      # PAYSHIELD_RAZORPAY_ENABLED unset (or false) until both keys are there: an enabled adapter without keys refuses to start.
+      - key: PAYSHIELD_RAZORPAY_ENABLED
+        sync: false                 # true
+      - key: PAYSHIELD_PROVIDER_DEFAULT
+        sync: false                 # razorpay (customers pay in Razorpay Checkout) | simupi (the simulator)
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false

@@ -97,6 +97,31 @@ Render shows the URL, for example `https://payshield.onrender.com`. The deployme
 6. **Check the operator view.** Sign in as `admin@payshield.test` with the password from Render → **Environment** (`PAYSHIELD_DEMO_ADMIN_PASSWORD`) to see the reconciliation console.
 7. **Check that the internals stay private.** `https://<url>/actuator/metrics` without signing in returns `401`, and the simulator (port 8090 inside the container) is not reachable from the internet.
 
+## 5. Real payments with Razorpay (optional)
+
+By default customers pay the built-in simulator. With Razorpay on, the **Pay** button opens Razorpay's own Checkout (UPI, cards, netbanking). PayShield never sees card numbers, UPI PINs or OTPs: they go straight to Razorpay.
+
+1. **Keys.** In the Razorpay Dashboard, switch to **Test mode**, open *Account & Settings → API Keys* and generate a key. You get a key id (`rzp_test_…`) and a key secret.
+2. **Webhook.** In *Account & Settings → Webhooks*, add `https://<your-url>/api/v1/webhooks/razorpay`. Choose your own secret, and tick `payment.captured`, `payment.failed`, `order.paid` and `refund.processed`.
+3. **Render.** In the service's *Environment* tab, set:
+
+   | Key | Value |
+   |---|---|
+   | `RAZORPAY_KEY_ID` | the key id |
+   | `RAZORPAY_KEY_SECRET` | the key secret |
+   | `RAZORPAY_WEBHOOK_SECRET` | the webhook secret you chose |
+   | `PAYSHIELD_RAZORPAY_ENABLED` | `true` |
+   | `PAYSHIELD_PROVIDER_DEFAULT` | `razorpay` |
+
+   Save, and Render redeploys. Set the keys **before** `PAYSHIELD_RAZORPAY_ENABLED=true`: the app refuses to start with Razorpay enabled and no valid keys.
+4. **Try it.** Pay ₹1 and, in Checkout, choose UPI with the test VPA `success@razorpay`; the wallet shows the credit within seconds. `failure@razorpay` shows a declined payment. Test-mode money is not real, and the pages say **Test mode** next to the payment method.
+
+**How a payment is settled.** Neither the browser's "payment done" callback nor a webhook credits the wallet on its own. Each is checked (the checkout signature with the key secret, the webhook signature over the raw body with the webhook secret) and then treated as a prompt to ask Razorpay's API. Only a payment Razorpay reports as **captured** is credited, exactly once. An order nobody pays counts as failed after 20 minutes, and no money moves. If webhooks are not set up, payments still settle through the checkout callback, "Check status" and the reconciliation job.
+
+**Going live.** Complete Razorpay's KYC, generate **Live** keys, and replace the three `RAZORPAY_*` values. Live keys move real money: review the [Razorpay go-live checklist](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/go-live-checklist/) first.
+
+**Rotating keys.** Regenerate the key in Razorpay, update `RAZORPAY_KEY_SECRET` in Render, and redeploy. Do the same for the webhook secret.
+
 ## Sleep and reconciliation
 
 Render Free stops the container after 15 minutes without inbound traffic. PayShield doesn't use artificial keep-alive pings. Instead it stays correct across sleeps:

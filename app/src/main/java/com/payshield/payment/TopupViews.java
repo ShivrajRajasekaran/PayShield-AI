@@ -12,10 +12,10 @@ public final class TopupViews {
     private TopupViews() {}
 
     public record AttemptView(UUID id, String providerReference, String providerStatus, String walletStatus, String recoveryStatus,
-                              Instant createdAt, Instant providerVerifiedAt) {
+                              Instant createdAt, Instant providerVerifiedAt, String provider) {
         static AttemptView of(PaymentAttempt a) {
             return new AttemptView(a.getId(), a.getProviderReference(), a.getProviderStatus().name(), a.getWalletStatus().name(),
-                                   a.getRecoveryStatus().name(), a.getCreatedAt(), a.getProviderVerifiedAt());
+                                   a.getRecoveryStatus().name(), a.getCreatedAt(), a.getProviderVerifiedAt(), a.getProvider());
         }
     }
 

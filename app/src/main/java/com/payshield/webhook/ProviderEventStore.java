@@ -21,13 +21,18 @@ class ProviderEventStore {
 
     /** Insert, or count one more delivery of an existing event and return it as stored. One atomic statement. */
     Stored upsert(String provider, ProviderWebhook e, UUID attemptIdOrNull, String payloadHash, Instant now) {
+        return upsert(provider, e.eventId(), e.type(), e.occurredAt(), attemptIdOrNull, payloadHash, now);
+    }
+
+    /** Field form, for providers whose events are not the simulator's DTO (e.g. Razorpay: event id from a header). */
+    Stored upsert(String provider, String eventId, String type, Instant occurredAtOrNull, UUID attemptIdOrNull, String payloadHash, Instant now) {
         return jdbc.sql("""
             insert into provider_events(id, provider, event_id, attempt_id, event_type, occurred_at, received_at, payload_hash, processing_status)
             values (:id, :provider, :eventId, :attempt, :type, :occurred, :received, :hash, 'RECEIVED')
             on conflict (provider, event_id) do update set delivery_count = provider_events.delivery_count + 1
             returning id, delivery_count = 1, processing_status, payload_hash""")
-            .param("id", UUID.randomUUID()).param("provider", provider).param("eventId", e.eventId()).param("attempt", attemptIdOrNull)
-            .param("type", e.type()).param("occurred", e.occurredAt() == null ? null : Timestamp.from(e.occurredAt()))
+            .param("id", UUID.randomUUID()).param("provider", provider).param("eventId", eventId).param("attempt", attemptIdOrNull)
+            .param("type", type).param("occurred", occurredAtOrNull == null ? null : Timestamp.from(occurredAtOrNull))
             .param("received", Timestamp.from(now)).param("hash", payloadHash)
             .query((rs, i) -> new Stored(rs.getObject(1, UUID.class), rs.getBoolean(2), Status.valueOf(rs.getString(3)), rs.getString(4)))
             .single();

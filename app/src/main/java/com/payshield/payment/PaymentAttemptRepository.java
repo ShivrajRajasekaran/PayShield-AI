@@ -29,4 +29,7 @@ public interface PaymentAttemptRepository extends JpaRepository<PaymentAttempt, 
     /** The one non-FAILED attempt of an intent, if any (uq_payment_attempts_one_live_per_intent). Unlocked. */
     @Query("select a from PaymentAttempt a where a.intentId = :intentId and a.providerStatus <> com.payshield.payment.state.ProviderStatus.FAILED")
     Optional<PaymentAttempt> findLiveByIntentId(UUID intentId);
+
+    /** The attempt a provider knows by its own reference (unique per provider: uq on (provider, provider_reference)). */
+    Optional<PaymentAttempt> findByProviderAndProviderReference(String provider, String providerReference);
 }

@@ -2,7 +2,7 @@
 
 **Wallet top-ups over UPI that never lie about money.** PayShield warns customers *before* they pay when payment conditions look degraded, and *after* they pay keeps an uncertain payment honest — "verifying", never "paid" — until verified provider evidence settles it, without ever crediting a wallet twice.
 
-A Spring Boot modular monolith with a Java-native ML risk model (Tribuo), a fault-injecting UPI provider simulator, durable reconciliation and an operator console. Everything runs locally with one command; no real bank, NPCI, PIN, OTP or card data is ever involved.
+A Spring Boot modular monolith with a Java-native ML risk model (Tribuo), a fault-injecting UPI provider simulator, durable reconciliation and an operator console. Everything runs locally with one command against the simulator. Payment providers are plug-ins: switch one setting and customers pay through **Razorpay Checkout** instead ([DEPLOYMENT.md §5](DEPLOYMENT.md#5-real-payments-with-razorpay-optional)). PayShield itself never handles bank, PIN, OTP or card data.
 
 <p align="center">
   <img src="docs/screens/week4/06-health-check-medium-phone.png" width="230" alt="Payment health check before paying, showing a medium-risk warning">
@@ -242,6 +242,10 @@ Every secret comes from the environment; see [`.env.example`](.env.example). Sta
 | `PAYSHIELD_API_DOCS_ENABLED` | no (`true`; `false` under `prod`) | OpenAPI and Swagger UI (admin only) |
 | `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | `prod` profile | Neon JDBC URL (verified TLS) and credentials |
 | `PAYSHIELD_GUEST_ACCESS_ENABLED` | no (`true` under `prod`) | The public *Try the demo* button |
+| `PAYSHIELD_RAZORPAY_ENABLED` | no (`false`) | Load the Razorpay provider (needs the two keys below) |
+| `PAYSHIELD_PROVIDER_DEFAULT` | no (`simupi`) | Where new payments go: `razorpay` or `simupi`. Each payment keeps its own provider for status checks |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | with Razorpay | API key (`rzp_test_…` or `rzp_live_…`) and secret |
+| `RAZORPAY_WEBHOOK_SECRET` | no | Webhook signing secret; blank refuses Razorpay webhooks (payments still settle by lookup) |
 | `PORT` | set by Render | The HTTP port (default 8080 locally) |
 
 Health: `/actuator/health`, `/actuator/health/liveness` and `/actuator/health/readiness` are public and report status only. Metrics are under `/actuator/metrics` (admin only). They include `http.server.requests` with p50/p95/p99, `payshield.risk.inference`, `payshield.payment.settlement`, `payshield.reconciliation.*`, `payshield.wallet.credits`, `hikaricp.connections.*`, `container.memory.used`/`limit`, and the JVM memory, GC, thread and CPU meters.
