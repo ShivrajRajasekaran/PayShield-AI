@@ -6,16 +6,15 @@
 # Tests are not run here: `./mvnw verify` (Testcontainers) is the quality gate, in CI and locally.
 
 # ------------------------------------------------------------------------------------------------ build
-FROM eclipse-temurin:21-jdk-noble AS build
+# Official Maven image: the same Maven (3.9.16, matching .mvn/wrapper) on Temurin 21. No apt and no wrapper download, so the
+# build only needs Docker Hub and Maven Central (Render's builder could not reach the Ubuntu package mirrors).
+FROM maven:3.9.16-eclipse-temurin-21 AS build
 WORKDIR /src
-# unzip: without it mvnw swaps the pinned -bin.zip for a .tar.gz, whose checksum then fails the wrapper's SHA-256 check
-RUN apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/*
 # maven-toolchains-plugin requires a JDK 21 toolchain: point it at this image's JDK.
 RUN mkdir -p /root/.m2 && printf '%s\n' \
     '<toolchains><toolchain><type>jdk</type><provides><version>21</version></provides>' \
     '<configuration><jdkHome>/opt/java/openjdk</jdkHome></configuration></toolchain></toolchains>' > /root/.m2/toolchains.xml
-COPY mvnw pom.xml ./
-COPY .mvn .mvn
+COPY pom.xml ./
 COPY risk-model/pom.xml risk-model/
 COPY simulator/pom.xml simulator/
 COPY app/pom.xml app/
@@ -24,7 +23,7 @@ COPY risk-model/src risk-model/src
 COPY simulator/src simulator/src
 COPY app/src app/src
 RUN --mount=type=cache,target=/root/.m2/repository \
-    chmod +x mvnw && ./mvnw -B -ntp -q -DskipTests -pl app,simulator -am package \
+    mvn -B -ntp -q -DskipTests -pl app,simulator -am package \
  && cp app/target/app-*.jar /app.jar && cp simulator/target/simulator-*-exec.jar /simulator.jar \
  # a per-build version for the ES-module URLs (see application-prod.yml): changes whenever any static file changes
  && find app/src/main/resources/static -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12 > /assets.version
