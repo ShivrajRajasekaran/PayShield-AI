@@ -47,7 +47,7 @@ export function createRiskCard({ intentId }) {
   card.style.setProperty('--ps-band-medium', Number(card.dataset.mediumFrom) || 10); // CSSOM: allowed by the CSP
   card.style.setProperty('--ps-band-high', Number(card.dataset.highFrom) || 30);
 
-  let current = null, expiresAt = 0, timer = 0, retryTimer = 0, inFlight = false, autoRechecks = 0;
+  let current = null, expiresAt = 0, timer = 0, retryTimer = 0, inFlight = false, autoRechecks = 0, stopped = false;
 
   function setPill(tone, icon, label, spinning = false) {
     el.pill.className = `ps-pill ps-pill--${tone}`;
@@ -171,6 +171,7 @@ export function createRiskCard({ intentId }) {
   function startCountdown() {
     clearInterval(timer);
     const tick = () => {
+      if (stopped) { clearInterval(timer); return; }
       const left = Math.ceil((expiresAt - Date.now()) / 1000);
       if (left > 0) { el.countdown.textContent = `Health check valid for ${left} s`; return; }
       clearInterval(timer);
@@ -183,7 +184,7 @@ export function createRiskCard({ intentId }) {
   }
 
   async function assess({ byUser = false, note } = {}) {
-    if (inFlight) return;
+    if (inFlight || stopped) return;
     if (byUser) autoRechecks = 0;
     clearTimeout(retryTimer);
     inFlight = true;
@@ -201,7 +202,7 @@ export function createRiskCard({ intentId }) {
         el.countdown.textContent = `Rechecking in ${wait} s…`;
         retryTimer = setTimeout(() => assess(), wait * 1000);
       } else if (err instanceof ApiError && err.code === 'INTENT_NOT_PAYABLE') {
-        location.reload();                                   // the top-up moved on (paid elsewhere, expired)
+        if (!stopped) location.reload();                     // the top-up moved on (paid elsewhere, expired)
       } else {
         renderError(err.message);
       }
@@ -216,11 +217,13 @@ export function createRiskCard({ intentId }) {
   el.ack.addEventListener('change', syncPay);
   el.recheck.addEventListener('click', () => assess({ byUser: true }));
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && current && Date.now() >= expiresAt) { autoRechecks = 0; assess(); }
+    if (!stopped && !document.hidden && current && Date.now() >= expiresAt) { autoRechecks = 0; assess(); }
   });
 
   return {
     assess,
+    /** After a successful Pay: no more countdowns or re-checks (a re-check would reload the page under an open checkout). */
+    stop() { stopped = true; clearInterval(timer); clearTimeout(retryTimer); },
     /** True only when the button is usable: a live assessment and, for HIGH/UNKNOWN, the ticked acknowledgement. */
     canPay: () => el.pay.getAttribute('aria-disabled') !== 'true' && !el.pay.hidden,
     acknowledged: () => el.ack.checked,

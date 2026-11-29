@@ -67,6 +67,7 @@ function init(page) {
     announce('Sending your payment request.');
     try {
       await api(`${url}/pay`, { method: 'POST', body: { acknowledgeRisk: risk?.acknowledged() ?? false }, idempotencyKey: payKey });
+      risk?.stop();                                          // the payment exists now: the pre-payment check is over
       // A gateway payment (Razorpay) now waits for the customer in the gateway's own window; the simulator needs nothing more.
       const checkout = await checkoutDetails();
       if (checkout) { openCheckout(checkout).catch(() => reload(true)); return; }
