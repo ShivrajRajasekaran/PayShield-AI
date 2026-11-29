@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <version>4.1.3</version>
+    <relativePath/>
+  </parent>
+
+  <groupId>com.payshield</groupId>
+  <artifactId>payshield-parent</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <name>PayShield AI</name>
+
+  <modules>
+    <module>risk-model</module>
+    <module>simulator</module>
+    <module>app</module>
+    <module>ml-training</module>
+  </modules>
+
+  <properties>
+    <java.version>21</java.version>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- D1: Tribuo 4.3.2 is compiled against protobuf 3.25.6; Boot 4.1.3 would pull 4.36.2. -->
+    <protobuf-java.version>3.25.6</protobuf-java.version>
+    <tribuo.version>4.3.2</tribuo.version>
+    <bootstrap.version>5.3.8</bootstrap.version>
+    <bootstrap-icons.version>1.13.2</bootstrap-icons.version>
+    <wiremock.version>3.13.2</wiremock.version>
+    <springdoc.version>3.2.1</springdoc.version>
+    <!-- Test JVM args. argLine stays empty unless an agent such as JaCoCo's prepare-agent fills it (read late as @{argLine}).
+         Modules that test with Mockito set mockito.agent to -javaagent:${org.mockito:mockito-core:jar} (path from
+         dependency:properties), because future JDKs refuse Mockito's self-attach. Modules without Mockito leave it empty. -->
+    <argLine/>
+    <mockito.agent/>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency><groupId>com.payshield</groupId><artifactId>risk-model</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>com.payshield</groupId><artifactId>simulator</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>org.tribuo</groupId><artifactId>tribuo-core</artifactId><version>${tribuo.version}</version></dependency>
+      <dependency><groupId>org.tribuo</groupId><artifactId>tribuo-classification-core</artifactId><version>${tribuo.version}</version></dependency>
+      <dependency><groupId>org.tribuo</groupId><artifactId>tribuo-classification-sgd</artifactId><version>${tribuo.version}</version></dependency>
+      <dependency><groupId>org.webjars</groupId><artifactId>bootstrap</artifactId><version>${bootstrap.version}</version></dependency>
+      <dependency><groupId>org.webjars.npm</groupId><artifactId>bootstrap-icons</artifactId><version>${bootstrap-icons.version}</version></dependency>
+      <dependency><groupId>org.wiremock</groupId><artifactId>wiremock-standalone</artifactId><version>${wiremock.version}</version></dependency>
+      <dependency><groupId>org.springdoc</groupId><artifactId>springdoc-openapi-starter-webmvc-ui</artifactId><version>${springdoc.version}</version></dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-toolchains-plugin</artifactId>
+        <version>3.2.0</version>
+        <executions><execution><goals><goal>toolchain</goal></goals></execution></executions>
+        <configuration><toolchains><jdk><version>21</version></jdk></toolchains></configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce-build-env</id>
+            <goals><goal>enforce</goal></goals>
+            <configuration>
+              <rules>
+                <requireMavenVersion><version>[3.9.16,4)</version></requireMavenVersion>
+                <requireJavaVersion><version>[21,)</version></requireJavaVersion>
+                <banDuplicatePomDependencyVersions/>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <executions><execution><id>dependency-paths</id><goals><goal>properties</goal></goals></execution></executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration><argLine>@{argLine} ${mockito.agent}</argLine></configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <configuration><argLine>@{argLine} ${mockito.agent}</argLine></configuration>
+        <executions><execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution></executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

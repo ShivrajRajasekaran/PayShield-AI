@@ -1,0 +1,289 @@
+/* ---------- Bootstrap bridge ---------- */
+:root {
+  --bs-body-font-family: var(--ps-font-sans);
+  --bs-body-font-size: var(--ps-text-md);
+  --bs-body-line-height: var(--ps-leading);
+  --bs-body-color: var(--ps-ink);
+  --bs-body-bg: var(--ps-canvas);
+  --bs-secondary-color: var(--ps-ink-secondary);
+  --bs-border-color: var(--ps-divider);
+  --bs-border-radius: var(--ps-radius-input);
+  --bs-primary: var(--ps-primary);
+  --bs-primary-rgb: var(--ps-primary-rgb);
+  --bs-link-color: var(--ps-primary);
+  --bs-link-color-rgb: var(--ps-primary-rgb);
+  --bs-link-hover-color: var(--ps-primary-hover);
+  --bs-link-hover-color-rgb: var(--ps-primary-hover-rgb);
+  --bs-focus-ring-color: rgb(67 56 202 / .35);
+}
+body { background: var(--ps-canvas); -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { color: var(--ps-ink); font-weight: 600; letter-spacing: -0.01em; }
+h1 { font-size: var(--ps-text-xl); } h2 { font-size: var(--ps-text-lg); } h3 { font-size: var(--ps-text-md); }
+.text-secondary { color: var(--ps-ink-secondary) !important; }
+.text-muted { color: var(--ps-ink-muted) !important; }
+
+/* Solid primary outline (7.9:1 on surface) meets WCAG 1.4.11; a transparent-alpha ring alone does not,
+   and box-shadow vanishes in forced-colors mode. Bootstrap's .btn:focus-visible sets outline:0, hence the repeat. */
+:focus-visible, .btn:focus-visible { outline: 2px solid var(--ps-primary); outline-offset: 2px; }
+.btn:focus-visible { box-shadow: none; }
+/* Programmatic focus targets (skip-link #main, the offcanvas drawer, the top-up heading after a reload) are not controls: no ring. */
+#main:focus, .offcanvas-lg:focus-visible, #topup-title:focus { outline: 0; }
+
+/* inline-flex keeps labels vertically centred once min-height exceeds Bootstrap's natural height (incl. <a class="btn">). */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--ps-space-2);
+  min-height: var(--ps-touch); font-weight: 500; border-radius: var(--ps-radius-input);
+  transition: background-color var(--ps-duration) var(--ps-ease), box-shadow var(--ps-duration) var(--ps-ease); }
+.btn-sm { min-height: 36px; }
+.btn-primary {
+  --bs-btn-bg: var(--ps-primary); --bs-btn-border-color: var(--ps-primary);
+  --bs-btn-hover-bg: var(--ps-primary-hover); --bs-btn-hover-border-color: var(--ps-primary-hover);
+  --bs-btn-active-bg: var(--ps-primary-hover); --bs-btn-active-border-color: var(--ps-primary-hover);
+  --bs-btn-disabled-bg: var(--ps-primary); --bs-btn-disabled-border-color: var(--ps-primary);
+  --bs-btn-focus-shadow-rgb: var(--ps-primary-rgb);
+}
+.btn-outline-secondary { --bs-btn-color: var(--ps-ink); --bs-btn-border-color: var(--ps-border-input);
+  --bs-btn-hover-bg: var(--ps-unknown-bg); --bs-btn-hover-color: var(--ps-ink); --bs-btn-hover-border-color: var(--ps-ink-secondary); }
+.form-control, .form-select { border-color: var(--ps-border-input); min-height: var(--ps-touch); background-color: var(--ps-surface); }
+/* Transparent outline becomes visible in forced-colors mode, where box-shadow is dropped. */
+.form-control:focus, .form-select:focus, .form-check-input:focus {
+  border-color: var(--ps-primary); box-shadow: var(--ps-focus-ring); outline: 2px solid transparent; }
+/* Muted placeholder (4.76:1 on surface) so a hint never reads as an entered amount. */
+.form-control::placeholder { color: var(--ps-ink-muted); opacity: 1; }
+.input-group-text { background: var(--ps-canvas); border-color: var(--ps-border-input); color: var(--ps-ink-secondary); }
+.form-check-input { border-color: var(--ps-border-input); width: 1.25em; height: 1.25em; }
+.form-check-input:checked { background-color: var(--ps-primary); border-color: var(--ps-primary); }
+/* A checked box's border is already primary, so the ring alone (~1.9:1) is too weak a keyboard cue. */
+.form-check-input:focus-visible { outline: 2px solid var(--ps-primary); outline-offset: 2px; }
+
+/* ---------- Shells ---------- */
+.ps-skip-link { position: absolute; left: -9999px; }
+.ps-skip-link:focus { left: var(--ps-space-4); top: var(--ps-space-2); z-index: 1000; background: var(--ps-surface);
+  padding: var(--ps-space-2) var(--ps-space-4); border-radius: var(--ps-radius-input); box-shadow: var(--ps-shadow-sm); font-weight: 600; }
+.ps-topbar { background: var(--ps-surface); border-bottom: 1px solid var(--ps-divider); }
+.ps-topbar-inner { display: flex; align-items: center; justify-content: space-between; gap: var(--ps-space-4);
+  padding: var(--ps-space-2) var(--ps-space-4); margin-inline: auto; }
+.ps-brand { display: inline-flex; align-items: center; gap: var(--ps-space-2); min-height: var(--ps-touch);
+  font-weight: 600; color: var(--ps-ink); text-decoration: none; }
+.ps-brand .bi { color: var(--ps-primary); font-size: 1.25rem; }
+.shell-customer .ps-topbar-inner, .shell-customer main { max-width: var(--ps-customer-col); }
+.shell-customer main { margin-inline: auto; padding: var(--ps-space-4); }
+.shell-admin { display: flex; flex-direction: column; min-height: 100vh; }
+.shell-admin .ps-topbar-inner { max-width: none; }
+.ps-admin-grid { display: block; flex: 1; }
+.ps-admin-content { min-width: 0; }
+.ps-admin-nav { background: var(--ps-surface); border-right: 1px solid var(--ps-divider); padding: var(--ps-space-4); }
+.ps-admin-nav a { display: flex; align-items: center; gap: var(--ps-space-2); min-height: var(--ps-touch); padding-inline: var(--ps-space-3);
+  border-radius: var(--ps-radius-input); color: var(--ps-ink-secondary); text-decoration: none; }
+.ps-admin-nav a[aria-current="page"] { background: var(--ps-primary-tint); color: var(--ps-primary); font-weight: 600; }
+.shell-admin main { padding: var(--ps-space-6) var(--ps-space-4); max-width: var(--ps-admin-container); }
+@media (min-width: 992px) {
+  .ps-admin-grid { display: grid; grid-template-columns: var(--ps-admin-sidebar) 1fr; }
+  .ps-admin-nav-toggle { display: none; }
+  /* Bootstrap forces .offcanvas-lg transparent at this breakpoint with !important. */
+  .ps-admin-nav.offcanvas-lg { background-color: var(--ps-surface) !important; }
+}
+@media (max-width: 991.98px) { .ps-admin-nav.offcanvas-lg { border-right: 0; } }
+
+/* ---------- Layout primitives ---------- */
+.ps-stack { display: flex; flex-direction: column; gap: var(--ps-space-4); }
+.ps-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ps-space-3); }
+.ps-card { background: var(--ps-surface); border: 1px solid var(--ps-divider); border-radius: var(--ps-radius-card);
+  box-shadow: var(--ps-shadow-sm); padding: var(--ps-space-6); }
+.ps-card-title { font-size: var(--ps-text-md); font-weight: 600; margin: 0 0 var(--ps-space-4); }
+.ps-eyebrow { font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); margin: 0; }
+.ps-divider { border: 0; border-top: 1px solid var(--ps-divider); margin: var(--ps-space-4) 0; }
+
+/* ---------- Money & references ---------- */
+.ps-amount { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ps-balance { font-size: var(--ps-text-2xl); line-height: 1.2; margin: var(--ps-space-1) 0 0; }
+.ps-ref { font-family: var(--ps-font-mono); font-size: 13px; color: var(--ps-ink-secondary); word-break: break-all; }
+.ps-copy { border: 0; background: none; color: var(--ps-ink-muted); min-width: var(--ps-touch); min-height: var(--ps-touch);
+  border-radius: var(--ps-radius-input); }
+.ps-copy:hover { color: var(--ps-primary); }
+
+/* ---------- Status pills ---------- */
+.ps-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: var(--ps-radius-pill);
+  font-size: var(--ps-text-xs); font-weight: 600; line-height: 20px; border: 1px solid transparent; white-space: nowrap; }
+.ps-pill .bi { font-size: 12px; }
+.ps-pill--success { color: var(--ps-success); background: var(--ps-success-bg); border-color: rgb(4 120 87 / .2); }
+.ps-pill--warning { color: var(--ps-warning); background: var(--ps-warning-bg); border-color: rgb(180 83 9 / .2); }
+.ps-pill--danger  { color: var(--ps-danger);  background: var(--ps-danger-bg);  border-color: rgb(185 28 28 / .2); }
+.ps-pill--pending { color: var(--ps-pending); background: var(--ps-pending-bg); border-color: rgb(3 105 161 / .2); }
+.ps-pill--unknown { color: var(--ps-unknown); background: var(--ps-unknown-bg); border: 1px dashed var(--ps-unknown); }
+.ps-pill--neutral { color: var(--ps-ink-secondary); background: var(--ps-canvas); border-color: var(--ps-divider); }
+
+/* ---------- Banners ---------- */
+.ps-banner { display: flex; gap: var(--ps-space-3); padding: var(--ps-space-4); border-radius: var(--ps-radius-card); border: 1px solid; }
+.ps-banner .bi { font-size: 1.25rem; line-height: 1.2; }
+.ps-banner--danger  { color: var(--ps-danger);  background: var(--ps-danger-bg);  border-color: rgb(185 28 28 / .25); }
+.ps-banner--warning { color: var(--ps-warning); background: var(--ps-warning-bg); border-color: rgb(180 83 9 / .25); }
+.ps-banner--pending { color: var(--ps-pending); background: var(--ps-pending-bg); border-color: rgb(3 105 161 / .25); }
+.ps-banner--unknown { color: var(--ps-unknown); background: var(--ps-unknown-bg); border: 1px dashed var(--ps-unknown); }
+.ps-banner p { margin: 0; color: var(--ps-ink); }
+
+/* ---------- Risk card ---------- */
+.ps-risk { border-top: 4px solid var(--ps-risk-accent, var(--ps-divider)); }
+.ps-risk[data-level="LOW"]     { --ps-risk-accent: var(--ps-success); }
+.ps-risk[data-level="MEDIUM"]  { --ps-risk-accent: var(--ps-warning); }
+.ps-risk[data-level="HIGH"]    { --ps-risk-accent: var(--ps-danger); }
+.ps-risk[data-level="UNKNOWN"] { --ps-risk-accent: var(--ps-unknown); }
+.ps-meter { height: 8px; border-radius: var(--ps-radius-pill); background: var(--ps-unknown-bg); overflow: hidden; }
+.ps-meter > span { display: block; height: 100%; width: calc(var(--ps-meter-value, 0) * 1%); background: var(--ps-risk-accent);
+  transition: width var(--ps-duration) var(--ps-ease); }
+.ps-signal-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--ps-space-2); }
+.ps-signal-list li { display: flex; justify-content: space-between; gap: var(--ps-space-3); font-size: var(--ps-text-sm); }
+.ps-countdown { font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); font-variant-numeric: tabular-nums; }
+
+/* Screen 2: level = accent + icon + words (never colour alone); UNKNOWN is dashed so it can never pass for healthy. */
+.ps-risk { --ps-band-medium: 10; --ps-band-high: 30; --ps-b1: calc(var(--ps-band-medium) * 1%); --ps-b2: calc(var(--ps-band-high) * 1%); }
+.ps-risk[data-level="PENDING"] { --ps-risk-accent: var(--ps-pending); }
+.ps-risk[data-level="UNKNOWN"] { border-top-style: dashed; }
+.ps-risk-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ps-space-3); margin-bottom: var(--ps-space-3); }
+.ps-risk-head .spinner-border { width: 12px; height: 12px; border-width: 2px; }
+.ps-risk-headline { font-size: var(--ps-text-xl); font-weight: 650; line-height: 1.25; letter-spacing: -.01em; color: var(--ps-ink); margin: 0 0 var(--ps-space-1); }
+.ps-risk-headline:focus { outline: none; }
+.ps-risk-sub { color: var(--ps-ink-secondary); margin: 0 0 var(--ps-space-4); }
+#risk-result { transition: opacity var(--ps-duration) var(--ps-ease); }
+.ps-risk[aria-busy="true"] #risk-result { opacity: .55; }
+.ps-skeleton--bar { height: 12px; margin-bottom: var(--ps-space-4); border-radius: var(--ps-radius-pill); }
+.ps-skeleton--line { margin-bottom: var(--ps-space-2); }
+.ps-skeleton--short { width: 60%; }
+
+/* Banded gauge: the zones ARE the configured D3 bands, so the fill shows where this payment sits among them. */
+.ps-gauge-block { margin-bottom: var(--ps-space-4); }
+.ps-gauge-caption { font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); }
+.ps-gauge-value { font-size: var(--ps-text-sm); font-weight: 600; color: var(--ps-ink); }
+.ps-gauge { position: relative; height: 12px; margin-top: var(--ps-space-2); border-radius: var(--ps-radius-pill); overflow: hidden;
+  background: linear-gradient(90deg, var(--ps-success-bg) 0 var(--ps-b1), var(--ps-warning-bg) var(--ps-b1) var(--ps-b2), var(--ps-danger-bg) var(--ps-b2) 100%);
+  box-shadow: inset 0 0 0 1px var(--ps-divider); }
+.ps-gauge-fill { position: absolute; inset: 0 auto 0 0; min-width: 8px; width: calc(var(--ps-meter-value, 0) * 1%); background: var(--ps-risk-accent);
+  border-radius: inherit; transition: width 400ms var(--ps-ease); }
+.ps-gauge-scale { display: grid; grid-template-columns: var(--ps-b1) calc(var(--ps-b2) - var(--ps-b1)) 1fr; margin-top: var(--ps-space-1);
+  font-size: var(--ps-text-xs); color: var(--ps-ink-secondary); white-space: nowrap; }
+.ps-gauge-scale span { padding-left: 2px; border-left: 1px solid var(--ps-divider); }
+.ps-noscore { display: flex; align-items: center; gap: var(--ps-space-2); padding: var(--ps-space-3); margin: 0 0 var(--ps-space-4);
+  border: 1px dashed var(--ps-unknown); border-radius: var(--ps-radius-input); background: var(--ps-unknown-bg); color: var(--ps-ink-secondary); font-size: var(--ps-text-sm); }
+#risk-signals { margin-bottom: var(--ps-space-4); gap: 0; }
+#risk-signals li { align-items: center; padding: var(--ps-space-2) 0; border-bottom: 1px solid var(--ps-divider); }
+#risk-signals li:last-child { border-bottom: 0; }
+.ps-reasons { list-style: none; padding: 0; margin: 0 0 var(--ps-space-4); display: flex; flex-wrap: wrap; gap: var(--ps-space-2); }
+.ps-reason { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: var(--ps-radius-pill); font-size: var(--ps-text-sm);
+  color: var(--ps-ink); background: var(--ps-canvas); border: 1px solid var(--ps-divider); }
+.ps-reason .bi { color: var(--ps-risk-accent); }
+#risk-banner { margin-bottom: var(--ps-space-4); }
+.ps-ack { margin-bottom: var(--ps-space-4); padding: var(--ps-space-3) var(--ps-space-3) var(--ps-space-3) calc(1.5em + var(--ps-space-3));
+  border: 1px solid var(--ps-divider); border-radius: var(--ps-radius-input); background: var(--ps-canvas); font-size: var(--ps-text-sm); }
+.ps-ack .form-check-input { width: 1.15em; height: 1.15em; border-color: var(--ps-border-input); cursor: pointer; }
+.ps-ack label { cursor: pointer; color: var(--ps-ink); }
+.ps-risk-actions { display: grid; gap: var(--ps-space-2); }
+.ps-risk .ps-countdown { margin: var(--ps-space-2) 0 0; min-height: 1.5em; }
+.ps-risk-foot { margin: var(--ps-space-1) 0 0; font-size: var(--ps-text-xs); color: var(--ps-ink-muted); }
+@media (prefers-reduced-motion: reduce) { .ps-gauge-fill, #risk-result { transition: none; } }
+
+/* ---------- Lists, timeline, tables ---------- */
+.ps-list { list-style: none; padding: 0; margin: 0; }
+.ps-list-item { display: flex; justify-content: space-between; align-items: center; gap: var(--ps-space-3);
+  padding: var(--ps-space-3) 0; border-bottom: 1px solid var(--ps-divider); color: inherit; text-decoration: none; min-height: var(--ps-touch); }
+.ps-list li:last-child .ps-list-item { border-bottom: 0; }
+.ps-list-item small { display: block; color: var(--ps-ink-muted); font-size: var(--ps-text-xs); }
+.ps-timeline { list-style: none; margin: 0; padding: 0 0 0 var(--ps-space-6); position: relative; }
+.ps-timeline::before { content: ""; position: absolute; left: 7px; top: 4px; bottom: 4px; width: 2px; background: var(--ps-divider); }
+.ps-timeline li { position: relative; padding-bottom: var(--ps-space-4); }
+.ps-timeline li::before { content: ""; position: absolute; left: calc(-1 * var(--ps-space-6) + 2px); top: 6px; width: 12px; height: 12px;
+  border-radius: 50%; background: var(--ps-surface); border: 2px solid var(--ps-primary); }
+.ps-timeline time { display: block; font-size: var(--ps-text-xs); color: var(--ps-ink-muted); }
+.ps-table { --bs-table-bg: var(--ps-surface); font-size: var(--ps-text-sm); }
+.ps-table thead th { background: var(--ps-canvas); color: var(--ps-ink-secondary); font-weight: 600;
+  font-size: var(--ps-text-xs); text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--ps-divider); }
+.ps-table td { vertical-align: middle; }
+
+/* ---------- Sign-in ---------- */
+.shell-customer .ps-auth { padding-top: var(--ps-space-8); }
+@media (min-width: 576px) { .shell-customer .ps-auth { padding-top: var(--ps-space-12); } }
+/* Primary on primary-tint 7.07:1; note text ink-secondary on canvas 7.24:1. */
+.ps-auth-mark { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px;
+  border-radius: var(--ps-radius-card); background: var(--ps-primary-tint); color: var(--ps-primary); font-size: 1.5rem; }
+.ps-auth-note { display: flex; justify-content: center; gap: var(--ps-space-2); margin: 0;
+  font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); text-align: left; }
+/* "or" between sign-in and the public demo */
+.ps-or { display: flex; align-items: center; gap: var(--ps-space-3); margin: 0; font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); }
+.ps-or::before, .ps-or::after { content: ""; flex: 1; border-top: 1px solid var(--ps-divider); }
+
+/* ---------- Wallet & top-up pages ---------- */
+/* White on primary 7.90:1 (primary-hover 9.93:1); primary-tint text on primary 7.07:1 (primary-hover 8.88:1). No controls live on this
+   card, so the primary focus ring never has to show against it. */
+.ps-balance-card { color: var(--ps-surface); border-color: var(--ps-primary-hover);
+  background: linear-gradient(135deg, var(--ps-primary), var(--ps-primary-hover)); }
+.ps-balance-card .ps-eyebrow, .ps-balance-note { color: var(--ps-primary-tint); }
+.ps-balance-card .ps-balance { color: var(--ps-surface); font-size: var(--ps-text-3xl); letter-spacing: -0.02em; }
+.ps-balance-note { display: flex; align-items: center; gap: var(--ps-space-2); margin: var(--ps-space-3) 0 0;
+  font-size: var(--ps-text-sm); }
+.ps-back { display: inline-flex; align-items: center; gap: var(--ps-space-2); align-self: flex-start;
+  min-height: var(--ps-touch); font-weight: 500; text-decoration: none; }
+.ps-row--top { align-items: flex-start; }
+.ps-status-message { margin: var(--ps-space-4) 0 0; }
+/* --ps-fact-row: one text line (21px) plus breathing room, so plain rows align with the 44px copy-button row's text. */
+.ps-facts { --ps-fact-row: 28px; display: grid; gap: var(--ps-space-2); margin: var(--ps-space-4) 0 0; padding-top: var(--ps-space-4);
+  border-top: 1px solid var(--ps-divider); }
+.ps-facts > div { display: flex; justify-content: space-between; align-items: center; gap: var(--ps-space-3); min-height: var(--ps-fact-row); }
+.ps-facts dt { font-weight: 400; font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); }
+.ps-facts dd { margin: 0; font-size: var(--ps-text-sm); text-align: right; min-width: 0; }
+.ps-hint { margin: var(--ps-space-2) 0 0; font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); font-variant-numeric: tabular-nums; }
+.ps-hint:empty { display: none; }
+h1 .ps-eyebrow { font-weight: 500; }
+.ps-list-end { display: inline-flex; align-items: center; gap: var(--ps-space-2); color: var(--ps-ink-muted); }
+.ps-list-item:hover .ps-amount { color: var(--ps-primary); }
+/* Keyboard focus on a history row: the global 2px outline, kept inside the card's padding. */
+.ps-list-note { margin: var(--ps-space-3) 0 0; font-size: var(--ps-text-xs); color: var(--ps-ink-muted); }
+.ps-list-item:focus-visible { outline-offset: -2px; border-radius: var(--ps-radius-input); }
+.ps-error { align-items: flex-start; }
+
+/* ---------- Feedback states ---------- */
+.ps-empty { text-align: center; color: var(--ps-ink-secondary); padding: var(--ps-space-8) var(--ps-space-4); }
+.ps-empty .bi { display: block; font-size: 2rem; color: var(--ps-ink-muted); margin-bottom: var(--ps-space-2); }
+.ps-skeleton { background: linear-gradient(90deg, var(--ps-unknown-bg) 25%, var(--ps-canvas) 50%, var(--ps-unknown-bg) 75%);
+  background-size: 200% 100%; animation: ps-shimmer 1.2s linear infinite; border-radius: var(--ps-radius-input); min-height: 16px; }
+@keyframes ps-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .ps-skeleton { animation: none; } }
+/* --ps-chip-min: narrowest chip that still fits "₹1,000" at 14px; four fit a 390px phone's card in one row. */
+.ps-chips { --ps-chip-min: 64px; display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--ps-chip-min), 1fr)); gap: var(--ps-space-2); margin: var(--ps-space-3) 0; }
+.ps-chips .btn { min-height: var(--ps-touch); padding-inline: var(--ps-space-2); border-radius: var(--ps-radius-pill); }
+/* Compact 36px controls are for fine pointers only; touch devices always get the 44px target. */
+@media (pointer: coarse) { .btn-sm { min-height: var(--ps-touch); min-width: var(--ps-touch); } }
+[hidden] { display: none !important; }
+
+/* ---------- Screen 3: unresolved payment ---------- */
+/* "Try again" sits on the canvas between the activity and the new health check: a section break, not another card. */
+.ps-retry { padding: var(--ps-space-2) var(--ps-space-1) 0; }
+.ps-retry p { color: var(--ps-ink-secondary); font-size: var(--ps-text-sm); }
+/* Guidance steps: an icon tile + title + one line. The "don't pay again" step is the one that must not be missed: warning
+   tint (ink on warning-bg 15.8:1, icon warning on warning-bg 4.7:1) plus a left rule, so it is not colour alone. */
+.ps-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ps-space-3); }
+.ps-step { display: grid; grid-template-columns: 36px 1fr; gap: var(--ps-space-3); align-items: start; }
+.ps-step-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px;
+  border-radius: var(--ps-radius-input); background: var(--ps-primary-tint); color: var(--ps-primary); font-size: 1.1rem; }
+.ps-step-title { margin: 0; font-weight: 600; color: var(--ps-ink); line-height: 1.35; }
+.ps-step-text { margin: 2px 0 0; font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); }
+.ps-step--hold { padding: var(--ps-space-3); margin: 0 calc(-1 * var(--ps-space-3)); border-radius: var(--ps-radius-input);
+  background: var(--ps-warning-bg); border-left: 3px solid var(--ps-warning); }
+.ps-step--hold .ps-step-icon { background: var(--ps-surface); color: var(--ps-warning); }
+.ps-step--hold .ps-step-text { color: var(--ps-ink); }
+
+/* Activity rail: toned icon dots on a hairline. Tone = colour + icon + words; the latest event is the bottom one. */
+.ps-tl { --ps-dot: 28px; list-style: none; margin: 0; padding: 0; position: relative; }
+.ps-tl::before { content: ""; position: absolute; left: calc(var(--ps-dot) / 2 - 1px); top: 6px; bottom: 6px; width: 2px; background: var(--ps-divider); }
+.ps-tl-item { position: relative; display: grid; grid-template-columns: var(--ps-dot) 1fr; column-gap: var(--ps-space-3);
+  padding-bottom: var(--ps-space-4); --tone: var(--ps-ink-secondary); --tone-bg: var(--ps-canvas); }
+.ps-tl-item:last-child { padding-bottom: 0; }
+.ps-tl-item--success { --tone: var(--ps-success); --tone-bg: var(--ps-success-bg); }
+.ps-tl-item--danger  { --tone: var(--ps-danger);  --tone-bg: var(--ps-danger-bg); }
+.ps-tl-item--pending { --tone: var(--ps-pending); --tone-bg: var(--ps-pending-bg); }
+.ps-tl-item--warning { --tone: var(--ps-warning); --tone-bg: var(--ps-warning-bg); }
+.ps-tl-dot { grid-row: span 2; position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center;
+  width: var(--ps-dot); height: var(--ps-dot); border-radius: 50%; background: var(--tone-bg); color: var(--tone);
+  border: 1px solid currentColor; font-size: 13px; }
+.ps-tl-text { font-size: var(--ps-text-sm); font-weight: 500; color: var(--ps-ink); padding-top: 3px; }
+.ps-tl-time { font-size: var(--ps-text-xs); color: var(--ps-ink-muted); font-variant-numeric: tabular-nums; }
+.ps-tl-item:last-child .ps-tl-text { font-weight: 600; }
+.ps-tl-foot { margin: var(--ps-space-4) 0 0; padding-top: var(--ps-space-3); border-top: 1px solid var(--ps-divider);
+  font-size: var(--ps-text-xs); color: var(--ps-ink-muted); }

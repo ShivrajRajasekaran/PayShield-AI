@@ -1,0 +1,81 @@
+# Production profile (Render Free + Neon Free). Activated with SPRING_PROFILES_ACTIVE=prod. Every value that is a secret or
+# differs per environment comes from an environment variable; startup fails fast when a required one is missing.
+spring:
+  datasource:
+    # Neon: the DIRECT (non -pooler) JDBC URL, TLS verified against the JVM trust store, e.g.
+    # jdbc:postgresql://ep-xxx.<region>.aws.neon.tech/payshield?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USERNAME}
+    password: ${DATABASE_PASSWORD}
+    hikari:
+      # Small pool: 0.1 CPU cannot use more, and Neon Free bills compute time, not connections.
+      maximum-pool-size: 5
+      # 0 idle: lets Neon scale to zero when the app sleeps; a dropped idle connection is replaced, never reused.
+      minimum-idle: 0
+      # HikariCP binds these as MILLISECONDS (plain numbers; "15s" fails startup)
+      idle-timeout: 60000              # 1 min
+      max-lifetime: 600000             # 10 min, below Neon's idle-connection reaping
+      connection-timeout: 15000        # 15 s: room for a Neon cold start (typically well under a second)
+      validation-timeout: 3000         # 3 s
+      data-source-properties:
+        logServerErrorDetail: false
+        tcpKeepAlive: true
+        connectTimeout: 10             # seconds (pgjdbc)
+        socketTimeout: 30              # seconds: no request waits forever on a dead connection
+        ApplicationName: payshield-app
+  jpa.properties.hibernate:
+    jdbc.batch_size: 20
+    order_inserts: true
+  flyway:
+    # Additive migrations only; never clean, never baseline over existing data.
+    clean-disabled: true
+    validate-on-migrate: true
+  web.resources:
+    # Year-long caching is safe because every URL changes when its content (or the deploy) changes:
+    # content hashes for CSS/fonts/images/webjars, a fixed per-build prefix for ES modules (their relative
+    # `import './api.js'` must inherit the same version, which a per-file hash cannot provide).
+    chain:
+      enabled: true
+      strategy:
+        content: { enabled: true, paths: "/css/**,/fonts/**,/img/**,/webjars/**" }
+        fixed: { enabled: true, paths: "/js/**", version: "${PAYSHIELD_ASSETS_VERSION:dev}" }
+    cache.cachecontrol: { max-age: 365d, cache-public: true }
+server:
+  # Render terminates TLS: trust its X-Forwarded-* (Tomcat RemoteIpValve, private-range proxies only), so the app sees
+  # https (secure cookie, HSTS) and the real client address (rate limits).
+  forward-headers-strategy: native
+  servlet.session.cookie.secure: true
+  compression:
+    enabled: true
+    mime-types: text/html,text/css,text/javascript,application/javascript,application/json,application/problem+json,image/svg+xml
+    min-response-size: 1KB
+  tomcat:
+    # Virtual threads serve requests; these bound the queue and keep-alive work a 0.1 CPU instance takes on.
+    accept-count: 50
+    max-connections: 200
+    keep-alive-timeout: 20s
+    connection-timeout: 10s
+management:
+  endpoint.health:
+    show-details: never                # public probe: status only
+    show-components: never
+  endpoints.web.exposure.include: health,metrics   # metrics remain ADMIN-only (SecurityConfig)
+logging:
+  level:
+    root: INFO
+    org.hibernate.SQL: OFF
+    org.springframework.web: WARN
+springdoc:
+  # API docs off in production unless explicitly enabled (they are admin-only either way).
+  api-docs.enabled: "${PAYSHIELD_API_DOCS_ENABLED:false}"
+  swagger-ui.enabled: "${PAYSHIELD_API_DOCS_ENABLED:false}"
+payshield:
+  # Public demo: per-client API budgets and one-click guest accounts (no personal data), both bounded.
+  rate-limit: { enabled: true, api-per-minute: 120, writes-per-minute: 30 }
+  guest-access:
+    enabled: ${PAYSHIELD_GUEST_ACCESS_ENABLED:true}
+    per-client-per-hour: 5
+    total-per-hour: 300
+  provider.simupi:
+    # The simulator runs in the same container on loopback (see Dockerfile target "render").
+    base-url: ${SIM_BASE_URL:http://127.0.0.1:8090}

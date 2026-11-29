@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<!--/* Rendered by Boot's /error dispatch. */-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page(title='Request problem', main=~{::main}, shell='customer')}">
+<body>
+<main class="ps-stack ps-auth">
+  <section th:replace="~{fragments/components :: errorCard('bi-exclamation-circle', 'We couldn’t complete that request', 'Please go back and try again.')}"></section>
+</main>
+</body>
+</html>

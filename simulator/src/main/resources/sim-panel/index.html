@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>SimUPI chaos control</title>
+  <link rel="stylesheet" href="/sim/panel/panel.css">
+  <script src="/sim/panel/panel.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <div class="brand">SimUPI <span class="muted">chaos control</span></div>
+  <span class="badge badge-warn">Simulator · test traffic only</span>
+</header>
+
+<main class="wrap">
+  <section class="card" aria-labelledby="connect-title">
+    <h1 id="connect-title">Connect</h1>
+    <p class="muted">Enter the simulator admin token (<code>SIM_ADMIN_TOKEN</code>). It stays in this tab's memory and is sent only to this simulator.</p>
+    <form id="connect" class="row" novalidate>
+      <label for="token" class="sr-only">Admin token</label>
+      <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Admin token" required>
+      <button type="submit" class="btn btn-primary">Connect</button>
+      <button type="button" id="disconnect" class="btn" hidden>Disconnect</button>
+    </form>
+    <p id="status" class="status" role="status" aria-live="polite">Not connected.</p>
+  </section>
+
+  <section class="card" aria-labelledby="conditions-title">
+    <div class="card-head">
+      <h2 id="conditions-title">Current conditions</h2>
+      <span id="overall" class="pill pill-muted">Unknown</span>
+    </div>
+    <dl id="conditions" class="grid"></dl>
+    <p id="conditions-at" class="muted small"></p>
+  </section>
+
+  <section class="card" aria-labelledby="inject-title">
+    <h2 id="inject-title">Inject an episode</h2>
+    <form id="inject" class="form-grid" novalidate>
+      <label>Type
+        <select id="type" required>
+          <option value="MERCHANT_LATENCY">Merchant latency</option>
+          <option value="MERCHANT_ERRORS">Merchant errors</option>
+          <option value="PROVIDER_LATENCY">Provider latency</option>
+          <option value="PROVIDER_TIMEOUT_BURST">Provider timeout burst</option>
+          <option value="CALLBACK_LOSS">Dropped callbacks</option>
+          <option value="CLIENT_NETWORK">Client network</option>
+        </select>
+      </label>
+      <label>Duration (minutes)
+        <input id="minutes" type="number" min="1" max="360" step="1" value="5" required>
+      </label>
+      <label>Severity <output id="severity-out" for="severity">0.70</output>
+        <input id="severity" type="range" min="0" max="1" step="0.05" value="0.7">
+      </label>
+      <div class="actions">
+        <button type="submit" class="btn btn-primary" disabled>Start episode</button>
+        <button type="button" id="clear" class="btn btn-danger" disabled>Clear injected</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="episodes-title">
+    <h2 id="episodes-title">Active and upcoming episodes</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Id</th><th scope="col">Type</th><th scope="col">Starts</th><th scope="col">Ends</th><th scope="col">Severity</th><th scope="col">State</th></tr></thead>
+        <tbody id="episodes"><tr><td colspan="6" class="muted">Connect to load episodes.</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="magic-title">
+    <h2 id="magic-title">Magic amounts (any profile)</h2>
+    <p class="muted">The paise part of the amount selects a deterministic scenario; whole-rupee amounts are healthy.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th scope="col">Amount ends in</th><th scope="col">Scenario</th><th scope="col">What the merchant sees</th></tr></thead>
+        <tbody>
+          <tr><td>.01</td><td>CALLBACK_LOST</td><td>Succeeds, no webhook — only a lookup finds it</td></tr>
+          <tr><td>.02</td><td>CALLBACK_DUPLICATE</td><td>Same event delivered 3 times concurrently</td></tr>
+          <tr><td>.03</td><td>CALLBACK_OUT_OF_ORDER</td><td>SUCCEEDED, then a stale PENDING</td></tr>
+          <tr><td>.04</td><td>PENDING_LONG</td><td>PENDING, SUCCEEDED ~90 s later</td></tr>
+          <tr><td>.05</td><td>TIMEOUT_AFTER_ACCEPT</td><td>Recorded, but the reply comes after the read timeout</td></tr>
+          <tr><td>.06</td><td>TIMEOUT_BEFORE_ACCEPT</td><td>First attempt not recorded (503 late); same-key retry succeeds</td></tr>
+          <tr><td>.07</td><td>FINAL_FAILURE</td><td>FAILED</td></tr>
+          <tr><td>.08</td><td>SUCCESS_THEN_REVERSAL</td><td>SUCCEEDED, then REVERSED ~20 s later</td></tr>
+          <tr><td>.09</td><td>REFUND_AFTER_SUCCESS</td><td>SUCCEEDED, then REFUNDED ~20 s later</td></tr>
+          <tr><td>.10</td><td>AMOUNT_MISMATCH</td><td>Provider reports ₹1.00 more, everywhere</td></tr>
+          <tr><td>.11</td><td>BAD_SIGNATURE</td><td>Webhook signed with the wrong secret</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,19 @@
+server.port: 8090
+spring:
+  application.name: payshield-simulator
+  threads.virtual.enabled: true
+management.endpoints.web.exposure.include: health
+logging.pattern.level: "%5p [cid=%X{correlationId:-}]"
+sim:
+  api-key: ${SIM_API_KEY:}
+  admin-token: ${SIM_ADMIN_TOKEN:}
+  webhook-url: ${SIM_WEBHOOK_URL:http://localhost:8080/api/v1/webhooks/simupi}
+  webhook-secret: ${PAYSHIELD_WEBHOOK_SECRET:}
+  seed: ${SIM_SEED:42}
+  delay-scale: 1.0
+  callback-delay-min: 1s
+  callback-delay-max: 3s
+  timeout-sleep: 5s         # TIMEOUT_* faults hold the reply this long; NOT scaled (must exceed the app's 3 s read timeout)
+  long-pending: 90s         # PENDING_LONG settle delay (scaled)
+  recovery-delay: 20s       # success -> reversal/refund (scaled)
+  chaos-horizon: ${SIM_CHAOS_HORIZON:7d}   # seeded episode timeline under the chaos profile (0s = injected episodes only)

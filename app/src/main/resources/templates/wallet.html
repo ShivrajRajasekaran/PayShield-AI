@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page(title='Wallet', main=~{::main}, shell='customer')}">
+<body>
+<main class="ps-stack" id="wallet-page">
+  <section class="ps-card ps-balance-card" aria-labelledby="balance-label">
+    <p id="balance-label" class="ps-eyebrow">Wallet balance</p>
+    <p class="ps-balance ps-amount" data-testid="wallet-balance" th:text="${wallet.balanceFormatted}">₹0.00</p>
+    <p class="ps-balance-note"><i class="bi bi-shield-check" aria-hidden="true"></i>Credited only after the provider confirms your payment</p>
+  </section>
+
+  <section class="ps-card" aria-labelledby="topup-title">
+    <h1 id="topup-title" class="ps-card-title">Add money</h1>
+    <form id="topup-form" data-testid="topup-form" novalidate
+          th:attr="data-min-paise=${minPaise},data-max-paise=${maxPaise},data-min-label=${minLabel},data-max-label=${maxLabel}">
+      <label for="amount" class="form-label">Amount</label>
+      <div class="input-group input-group-lg has-validation">
+        <span class="input-group-text" aria-hidden="true">₹</span>
+        <input id="amount" name="amount" class="form-control ps-amount" inputmode="decimal" autocomplete="off" required
+               aria-describedby="amount-help amount-error" placeholder="0.00">
+        <div id="amount-error" class="invalid-feedback"></div>
+      </div>
+      <div id="amount-help" class="form-text" th:text="|Between ${minLabel} and ${maxLabel}.|">Between ₹1.00 and ₹10,000.00.</div>
+      <div class="ps-chips" role="group" aria-label="Quick amounts">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-amount="100">₹100</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-amount="200">₹200</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-amount="500">₹500</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-amount="1000">₹1,000</button>
+      </div>
+      <div class="ps-row mb-3">
+        <span class="text-secondary"><i class="bi bi-phone" aria-hidden="true"></i> Payment method: <span th:text="${@payMethod.label(null)}">UPI · Simulation</span></span>
+        <span th:if="${@payMethod.badge(null) != null}" class="ps-pill ps-pill--neutral" th:text="${@payMethod.badge(null)}">Simulation</span>
+      </div>
+      <button type="submit" class="btn btn-primary btn-lg w-100" data-testid="check-health">
+        <span class="spinner-border spinner-border-sm" aria-hidden="true" hidden></span>
+        <span data-label>Check payment health</span>
+      </button>
+      <div id="form-error" class="ps-banner ps-banner--danger mt-3" role="alert" hidden>
+        <i class="bi bi-exclamation-octagon" aria-hidden="true"></i><p></p></div>
+    </form>
+  </section>
+
+  <section class="ps-card" aria-labelledby="history-title">
+    <h2 id="history-title" class="ps-card-title">Recent top-ups</h2>
+    <!--/* th:replace outranks th:if on one element, so the condition sits on a wrapper. */-->
+    <th:block th:if="${#lists.isEmpty(topups)}">
+      <div th:replace="~{fragments/components :: empty('bi-receipt', 'No top-ups yet. Your payments will appear here.')}"></div>
+    </th:block>
+    <ul th:unless="${#lists.isEmpty(topups)}" class="ps-list" data-testid="topup-history">
+      <li th:each="t : ${topups}">
+        <a class="ps-list-item" th:href="@{/topups/{id}(id=${t.id})}">
+          <span><span class="ps-amount" th:text="${t.amountFormatted}">₹500.00</span>
+                <small th:text="${@fmt.dateTime(t.createdAt)}">27 Nov 2026, 14:05 IST</small></span>
+          <span class="ps-list-end"><span th:replace="~{fragments/components :: statusPill(${t.view})}"></span><i class="bi bi-chevron-right" aria-hidden="true"></i></span>
+        </a>
+      </li>
+    </ul>
+    <!--/* TopupService.recent returns at most 10 (findTop10...): a full list means older top-ups exist. */-->
+    <p class="ps-list-note" th:if="${#lists.size(topups) == 10}" data-testid="history-limit">Showing your 10 most recent top-ups.</p>
+  </section>
+  <script type="module" th:src="@{/js/wallet.js}"></script>
+</main>
+</body>
+</html>

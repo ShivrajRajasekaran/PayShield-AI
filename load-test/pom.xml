@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Standalone JMeter runner (not part of the application build). Apache JMeter is resolved from Maven Central by the
+  jmeter-maven-plugin, so no local JMeter install is needed:
+    ./mvnw -f load-test/pom.xml verify -Dusers=10 -Dduration=120 -Drampup=20 -Dport=58080
+  Results: load-test/target/jmeter/results/*.csv and the HTML dashboard in load-test/target/jmeter/reports/.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.payshield</groupId>
+  <artifactId>payshield-load-test</artifactId>
+  <version>1.0.0</version>
+  <packaging>pom</packaging>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <users>5</users>
+    <rampup>20</rampup>
+    <duration>120</duration>
+    <protocol>http</protocol>
+    <host>127.0.0.1</host>
+    <port>58080</port>
+  </properties>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>com.lazerycode.jmeter</groupId>
+        <artifactId>jmeter-maven-plugin</artifactId>
+        <version>3.7.0</version>
+        <executions>
+          <execution><id>configuration</id><goals><goal>configure</goal></goals></execution>
+          <execution><id>jmeter-tests</id><goals><goal>jmeter</goal></goals></execution>
+        </executions>
+        <configuration>
+          <jmeterVersion>5.6.3</jmeterVersion>
+          <testFilesDirectory>${project.basedir}</testFilesDirectory>
+          <testFilesIncluded><jMeterTestFile>payshield-load.jmx</jMeterTestFile></testFilesIncluded>
+          <generateReports>true</generateReports>
+          <resultsFileFormat>csv</resultsFileFormat>
+          <propertiesUser>
+            <users>${users}</users>
+            <rampup>${rampup}</rampup>
+            <duration>${duration}</duration>
+            <protocol>${protocol}</protocol>
+            <host>${host}</host>
+            <port>${port}</port>
+          </propertiesUser>
+          <jMeterProcessJVMSettings><xms>256</xms><xmx>1024</xmx></jMeterProcessJVMSettings>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>

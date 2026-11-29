@@ -1,0 +1,54 @@
+{
+  "modelVersion" : "risk-lr-v1",
+  "createdAt" : "2026-11-28T12:03:34.508418600Z",
+  "tribuoVersion" : "4.3.2",
+  "featureOrder" : [ "client_rtt_p95_log", "client_request_error_rate", "merchant_latency_p95_log", "merchant_error_rate_5m", "provider_latency_p95_log", "provider_timeout_rate_5m", "provider_confirmation_delay_rate_15m", "provider_metrics_missing", "telemetry_age_s", "amount_log", "hour_sin", "hour_cos" ],
+  "imputation" : {
+    "providerLatencyP95Ms" : 371.65710021364094,
+    "providerTimeoutRate5m" : 0.0,
+    "providerConfirmationDelayRate15m" : 0.0196078431372549
+  },
+  "standardizerMeans" : [ 4.796750556034673, 0.03171089547244668, 5.38274035525987, 0.024788272639772367, 6.087733540841906, 0.01777288693139085, 0.05618732708175536, 0.0495225348124897, 2.5036488378677415, 6.130036318231372, -0.004122357200555246, -0.004213198504385661 ],
+  "standardizerStds" : [ 0.6625614350302883, 0.11864942455951256, 0.5723121847040307, 0.08793650429365868, 0.5331605347917041, 0.07231015681518564, 0.10413634313605077, 0.21695633975111117, 1.4465400650135558, 1.069903521993268, 0.7043296818236353, 0.7098485433046264 ],
+  "calibration" : "platt",
+  "plattA" : 0.7911797332264755,
+  "plattB" : -0.24540407349475127,
+  "positiveLabel" : "DELAYED",
+  "labelDeadlineSeconds" : 60,
+  "dataset" : {
+    "generator" : "payshield-synthetic-v1",
+    "seed" : 42,
+    "start" : "2026-01-05T00:00:00Z",
+    "horizonDays" : 14,
+    "trainRows" : 38851,
+    "validationRows" : 8248,
+    "testRows" : 12675
+  },
+  "metrics" : {
+    "test" : {
+      "n" : 12675,
+      "prevalence" : 0.06642998027613413,
+      "threshold" : 0.3,
+      "precision" : 0.34430379746835443,
+      "recall" : 0.16152019002375298,
+      "prAuc" : 0.2223867201367645,
+      "brier" : 0.05723036954321731,
+      "warned" : 395,
+      "missedIncidents" : 706,
+      "falseWarnings" : 259
+    },
+    "validation" : {
+      "n" : 8248,
+      "prevalence" : 0.08983996120271581,
+      "threshold" : 0.3,
+      "precision" : 0.36174636174636177,
+      "recall" : 0.23481781376518218,
+      "prAuc" : 0.3003567704611472,
+      "brier" : 0.0726139515437238,
+      "warned" : 481,
+      "missedIncidents" : 567,
+      "falseWarnings" : 307
+    }
+  },
+  "modelSha256" : "99de3dbda12b10e0ea52b31497af0df711159d4ff9e4fc0127b0556a31415628"
+}

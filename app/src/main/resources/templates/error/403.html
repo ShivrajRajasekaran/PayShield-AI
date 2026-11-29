@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<!--/* Rendered by Boot's /error dispatch. */-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page(title='Access denied', main=~{::main}, shell='customer')}">
+<body>
+<main class="ps-stack ps-auth">
+  <section th:replace="~{fragments/components :: errorCard('bi-shield-lock', 'You don’t have access to this page', 'This page isn’t available for the account you are signed in with.')}"></section>
+</main>
+</body>
+</html>

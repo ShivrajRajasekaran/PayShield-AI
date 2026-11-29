@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Customer-facing status pill. `view` is a CustomerView (Task 1.6). -->
+<span th:fragment="statusPill(view)" class="ps-pill" th:classappend="'ps-pill--' + ${view.tone}" data-testid="status-pill">
+  <i class="bi" th:classappend="${view.icon}" aria-hidden="true"></i><span th:text="${view.label}">Status</span>
+</span>
+
+<!-- Provider reference with copy button (copy handled by app.js via data-copy). -->
+<span th:fragment="ref(value)" class="d-inline-flex align-items-center">
+  <span class="ps-ref" th:text="${value}">SIM-REF</span>
+  <button type="button" class="ps-copy" th:attr="data-copy=${value}" aria-label="Copy reference"><i class="bi bi-copy" aria-hidden="true"></i></button>
+</span>
+
+<!-- Empty state -->
+<div th:fragment="empty(icon, text)" class="ps-empty">
+  <i class="bi" th:classappend="${icon}" aria-hidden="true"></i><p class="mb-0" th:text="${text}">Nothing here yet.</p>
+</div>
+
+<!-- Error page card (templates/error/*). "/" routes each signed-in role to its home (wallet or console). -->
+<section th:fragment="errorCard(icon, heading, text)" class="ps-card ps-stack ps-error" aria-labelledby="error-title">
+  <span class="ps-auth-mark" aria-hidden="true"><i class="bi" th:classappend="${icon}"></i></span>
+  <div>
+    <h1 id="error-title" class="mb-1" th:text="${heading}">Something went wrong</h1>
+    <p class="text-secondary mb-0" th:text="${text}">Please try again.</p>
+  </div>
+  <a class="btn btn-primary" th:href="${currentUser == null} ? @{/login} : @{/}" data-testid="error-home"
+     th:text="${currentUser == null} ? 'Sign in' : (${currentUser.role().name() == 'ADMIN'} ? 'Back to console' : 'Back to wallet')">Back to wallet</a>
+</section>
+</body>
+</html>

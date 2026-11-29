@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<!--/* Rendered by Boot's /error dispatch for every 5xx (500, 501-504...). */-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page(title='Something went wrong', main=~{::main}, shell='customer')}">
+<body>
+<main class="ps-stack ps-auth">
+  <section th:replace="~{fragments/components :: errorCard('bi-exclamation-octagon', 'Something went wrong on our side', 'Please try again in a moment. If you were paying, check the top-up’s status before paying again.')}"></section>
+</main>
+</body>
+</html>

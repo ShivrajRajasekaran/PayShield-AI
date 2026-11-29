@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: page(title='Reconciliation', main=~{::main}, shell='admin')}">
+<body>
+<!--/* Screen 4 (spec §16). Server-rendered list + filters (work without JS); admin.js adds the case drawer, recheck and
+       escalate. Actions are recheck and escalate ONLY: there is no "mark paid", by design. */-->
+<main class="ps-stack ps-console" id="console" data-testid="console">
+  <header class="ps-console-head">
+    <p class="ps-eyebrow">Operations</p>
+    <h1 class="mb-1">Reconciliation</h1>
+    <p class="ps-console-lede">Payments still waiting for verified provider closure. Automatic checks keep running; you can recheck,
+      escalate and export evidence. Nothing here can mark a payment paid.</p>
+  </header>
+
+  <section class="ps-kpis" aria-label="Case summary" th:with="c=${result.counts}">
+    <a class="ps-kpi" th:href="@{/admin/reconciliation(status='OPEN')}" data-testid="kpi-open">
+      <span class="ps-kpi-label"><i class="bi bi-arrow-repeat" aria-hidden="true"></i>Open</span>
+      <span class="ps-kpi-value" th:text="${c.open}">3</span><span class="ps-kpi-note">checking automatically</span></a>
+    <a class="ps-kpi ps-kpi--escalated" th:classappend="${c.escalated > 0} ? 'is-hot'" th:href="@{/admin/reconciliation(status='ESCALATED')}" data-testid="kpi-escalated">
+      <span class="ps-kpi-label"><i class="bi bi-life-preserver" aria-hidden="true"></i>Escalated</span>
+      <span class="ps-kpi-value" th:text="${c.escalated}">1</span><span class="ps-kpi-note">need a person</span></a>
+    <a class="ps-kpi" th:href="@{/admin/reconciliation(status='RESOLVED')}">
+      <span class="ps-kpi-label"><i class="bi bi-check2-circle" aria-hidden="true"></i>Resolved today</span>
+      <span class="ps-kpi-value" th:text="${c.resolvedToday}">8</span><span class="ps-kpi-note">since 00:00 IST</span></a>
+    <div class="ps-kpi">
+      <span class="ps-kpi-label"><i class="bi bi-stopwatch" aria-hidden="true"></i>Oldest open</span>
+      <span class="ps-kpi-value ps-kpi-value--text" th:text="${c.oldestOpen}">42 min</span>
+      <span class="ps-kpi-note" th:text="|SLA ${slaMinutes} min|">SLA 30 min</span></div>
+  </section>
+
+  <form class="ps-card ps-filters" method="get" th:action="@{/admin/reconciliation}" role="search" aria-label="Filter cases">
+    <div class="ps-field">
+      <label for="f-status" class="form-label">Status</label>
+      <select id="f-status" name="status" class="form-select">
+        <option th:each="s : ${statuses}" th:value="${s}" th:text="${s.label}" th:selected="${s == filter.status}">Open + escalated</option>
+      </select>
+    </div>
+    <div class="ps-field">
+      <label for="f-reason" class="form-label">Reason</label>
+      <select id="f-reason" name="reason" class="form-select">
+        <option value="">Any reason</option>
+        <option th:each="r : ${reasons}" th:value="${r}" th:text="${r.label}" th:selected="${r == filter.reason}">Confirmation overdue</option>
+      </select>
+    </div>
+    <div class="ps-field ps-field--grow">
+      <label for="f-q" class="form-label">Find a case</label>
+      <div class="input-group">
+        <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
+        <input id="f-q" name="q" type="search" class="form-control" th:classappend="${searchInvalid} ? 'is-invalid'" th:value="${q}"
+               maxlength="64" autocomplete="off" spellcheck="false" placeholder="Support ref, provider ref or case id"
+               aria-describedby="f-q-help" th:attr="aria-invalid=${searchInvalid}">
+      </div>
+      <small id="f-q-help" class="ps-field-help" th:classappend="${searchInvalid} ? 'is-error'"
+             th:text="${searchInvalid} ? 'Use letters, digits and hyphens only. Showing all cases instead.' : 'Exact match, e.g. the 8-character support reference a customer quotes.'">
+        Exact match.</small>
+    </div>
+    <div class="ps-filter-actions">
+      <button type="submit" class="btn btn-primary"><i class="bi bi-funnel" aria-hidden="true"></i>Apply</button>
+      <a class="btn btn-outline-secondary" th:href="@{/admin/reconciliation}">Reset</a>
+    </div>
+  </form>
+
+  <section class="ps-card ps-card--flush" aria-labelledby="results-title">
+    <div class="ps-results-head">
+      <h2 id="results-title" class="ps-card-title mb-0">Cases</h2>
+      <span class="ps-results-count" th:text="${result.total == 1} ? '1 case' : |${result.total} cases|">3 cases</span>
+    </div>
+
+    <!--/* th:replace runs before th:if on the same element, so the condition lives on a wrapper. */-->
+    <th:block th:if="${result.items.isEmpty()}"><div th:replace="~{fragments/components :: empty('bi-inboxes', 'No cases match these filters')}"></div></th:block>
+
+    <div th:unless="${result.items.isEmpty()}" class="table-responsive d-none d-md-block">
+      <table class="table ps-table ps-cases mb-0">
+        <caption class="visually-hidden">Reconciliation cases, escalated first, then oldest first</caption>
+        <thead><tr>
+          <th scope="col">Case</th><th scope="col" class="text-end">Amount</th><th scope="col">Age · SLA</th>
+          <th scope="col">Provider · wallet · recovery</th><th scope="col" class="text-end">Retries</th><th scope="col">Reason</th>
+          <th scope="col">Status · next action</th><th scope="col"><span class="visually-hidden">Details</span></th>
+        </tr></thead>
+        <tbody>
+          <tr th:each="r : ${result.items}" th:classappend="'ps-case--' + ${#strings.toLowerCase(r.status)}" th:attr="data-case-id=${r.caseId}">
+            <td><span class="ps-ref ps-ref--strong" th:text="${r.supportRef}">3F2A9C1B</span>
+              <span class="ps-ref d-block" th:text="${r.providerReference ?: '—'}" th:title="${r.providerReference == null} ? 'No provider reference yet'">SIM-AB12CD34</span></td>
+            <td class="text-end ps-amount" th:text="${r.amountFormatted}">₹500.00</td>
+            <td><div th:replace="~{admin/reconciliation :: sla(${r})}"></div></td>
+            <td><span class="ps-dims"><span th:text="${r.providerStatus}">PENDING</span><span th:text="${r.walletStatus}">NOT_CREDITED</span><span th:text="${r.recoveryStatus}">NONE</span></span></td>
+            <td class="text-end ps-amount" th:text="${r.retryCount}">2</td>
+            <td class="ps-wrap" th:text="${r.reasonLabel}">Confirmation overdue</td>
+            <td class="ps-wrap"><span th:replace="~{admin/reconciliation :: casePill(${r.status})}"></span>
+              <span class="ps-next d-block mt-1" th:text="${r.nextAction}" th:title="${r.lastError}">Auto-check at 14:05:30 IST</span></td>
+            <td class="text-end"><button type="button" class="btn btn-sm btn-outline-secondary" data-open-case aria-controls="case-drawer"
+                th:attr="data-case-id=${r.caseId}">View<span class="visually-hidden" th:text="| case ${r.supportRef}|"></span></button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <ul th:unless="${result.items.isEmpty()}" class="ps-case-cards d-md-none">
+      <li th:each="r : ${result.items}" class="ps-case-card" th:classappend="'ps-case--' + ${#strings.toLowerCase(r.status)}">
+        <div class="ps-row"><span class="ps-ref ps-ref--strong" th:text="${r.supportRef}">3F2A9C1B</span><span th:replace="~{admin/reconciliation :: casePill(${r.status})}"></span></div>
+        <div class="ps-row"><span class="ps-amount ps-case-amount" th:text="${r.amountFormatted}">₹500.00</span>
+          <span class="text-secondary" th:text="${r.reasonLabel}">Confirmation overdue</span></div>
+        <div th:replace="~{admin/reconciliation :: sla(${r})}"></div>
+        <div class="ps-row"><span class="ps-next" th:text="${r.nextAction}">Auto-check at 14:05:30 IST</span>
+          <button type="button" class="btn btn-sm btn-outline-secondary" data-open-case aria-controls="case-drawer"
+                  th:attr="data-case-id=${r.caseId}">View<span class="visually-hidden" th:text="| case ${r.supportRef}|"></span></button></div>
+      </li>
+    </ul>
+
+    <nav class="ps-pager" aria-label="Case pages" th:if="${result.page > 0 or result.hasNext}">
+      <a class="btn btn-sm btn-outline-secondary" th:classappend="${result.page == 0} ? 'disabled'" th:attr="aria-disabled=${result.page == 0}"
+         th:href="@{/admin/reconciliation(status=${filter.status},reason=${filter.reason},q=${filter.q},page=${result.page - 1})}">
+        <i class="bi bi-chevron-left" aria-hidden="true"></i>Previous</a>
+      <span class="ps-results-count" th:text="|Page ${result.page + 1}|">Page 1</span>
+      <a class="btn btn-sm btn-outline-secondary" th:classappend="${!result.hasNext} ? 'disabled'" th:attr="aria-disabled=${!result.hasNext}"
+         th:href="@{/admin/reconciliation(status=${filter.status},reason=${filter.reason},q=${filter.q},page=${result.page + 1})}">
+        Next<i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+    </nav>
+  </section>
+
+  <!--/* Fragments used above. The SLA clock: case age against the escalation SLA, as a meter (colour + words + value). */-->
+  <th:block th:remove="all">
+    <div th:fragment="sla(r)" class="ps-sla">
+      <span class="ps-sla-age" th:text="${r.ageLabel}">12 min</span>
+      <span class="ps-sla-bar" role="meter" aria-valuemin="0" aria-valuemax="100" th:classappend="'ps-sla--' + ${r.slaTone}"
+            th:attr="aria-valuenow=${r.slaPercent},aria-label=|SLA used ${r.slaPercent} percent|"><span class="ps-sla-fill" th:classappend="'ps-w-' + ${r.slaStep}"></span></span>
+      <span class="ps-sla-label" th:text="${r.slaLabel}">18 min left</span>
+    </div>
+    <span th:fragment="casePill(status)" class="ps-pill" data-testid="case-status"
+          th:classappend="${status == 'ESCALATED'} ? 'ps-pill--warning' : (${status == 'RESOLVED'} ? 'ps-pill--success' : 'ps-pill--pending')">
+      <i class="bi" aria-hidden="true" th:classappend="${status == 'ESCALATED'} ? 'bi-life-preserver' : (${status == 'RESOLVED'} ? 'bi-check-circle' : 'bi-arrow-repeat')"></i>
+      <span th:text="${status == 'ESCALATED'} ? 'Escalated' : (${status == 'RESOLVED'} ? 'Resolved' : 'Open')">Open</span></span>
+  </th:block>
+
+  <!--/* Case drawer: filled by admin.js from GET /api/v1/admin/reconciliation/{id}; textContent only. */-->
+  <div class="offcanvas offcanvas-end ps-drawer" tabindex="-1" id="case-drawer" aria-labelledby="drawer-title" data-testid="case-drawer">
+    <div class="offcanvas-header">
+      <div class="ps-drawer-heading">
+        <p class="ps-eyebrow mb-0">Case <span id="drawer-case-ref" class="ps-ref"></span></p>
+        <h2 class="offcanvas-title ps-amount" id="drawer-title">Loading case…</h2>
+      </div>
+      <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close case"></button>
+    </div>
+    <div class="offcanvas-body" aria-live="polite">
+      <div id="drawer-loading" aria-busy="true">
+        <div class="ps-skeleton ps-skeleton--line"></div><div class="ps-skeleton ps-skeleton--line ps-skeleton--short"></div>
+        <div class="ps-skeleton ps-skeleton--block"></div><div class="ps-skeleton ps-skeleton--block"></div>
+      </div>
+      <div id="drawer-error" class="ps-banner ps-banner--danger" role="alert" hidden><i class="bi bi-exclamation-octagon" aria-hidden="true"></i><p></p></div>
+
+      <div id="drawer-content" class="ps-stack" hidden>
+        <div class="ps-drawer-status">
+          <span id="drawer-pill" class="ps-pill"><i class="bi" aria-hidden="true"></i><span></span></span>
+          <span class="ps-drawer-sees">Customer sees <strong id="drawer-customer-view"></strong></span>
+        </div>
+
+        <div class="ps-drawer-actions" id="drawer-actions">
+          <button type="button" class="btn btn-primary" id="recheck-btn" data-testid="recheck">
+            <span class="spinner-border spinner-border-sm" aria-hidden="true" hidden></span><i class="bi bi-arrow-clockwise" aria-hidden="true"></i><span data-label>Recheck now</span></button>
+          <button type="button" class="btn btn-outline-danger" id="escalate-btn" data-testid="escalate" data-bs-toggle="modal" data-bs-target="#escalate-modal">
+            <i class="bi bi-life-preserver" aria-hidden="true"></i>Escalate…</button>
+          <a class="btn btn-outline-secondary" id="report-link" data-testid="report" download>
+            <i class="bi bi-download" aria-hidden="true"></i>Evidence report</a>
+        </div>
+        <p class="ps-drawer-note" id="drawer-resolved-note" hidden><i class="bi bi-lock" aria-hidden="true"></i>Resolved cases are read-only. The evidence report is still available.</p>
+
+        <section aria-labelledby="facts-title">
+          <h3 class="ps-drawer-h" id="facts-title">Facts</h3>
+          <dl class="ps-facts ps-facts--drawer" id="drawer-facts"></dl>
+        </section>
+
+        <section aria-labelledby="audit-title">
+          <h3 class="ps-drawer-h" id="audit-title">Audit timeline <span class="ps-drawer-h-note">newest first · raw codes</span></h3>
+          <ol class="ps-audit" id="drawer-timeline"></ol>
+        </section>
+
+        <section aria-labelledby="events-title">
+          <h3 class="ps-drawer-h" id="events-title">Provider events</h3>
+          <div class="table-responsive"><table class="table ps-table ps-table--compact mb-0">
+            <thead><tr><th scope="col">Event</th><th scope="col">Received</th><th scope="col">Processing</th><th scope="col" class="text-end">Deliveries</th></tr></thead>
+            <tbody id="drawer-events"></tbody></table></div>
+          <p class="ps-drawer-empty" id="drawer-events-empty" hidden>No webhook received for this payment.</p>
+        </section>
+
+        <section aria-labelledby="ledger-title">
+          <h3 class="ps-drawer-h" id="ledger-title">Wallet ledger</h3>
+          <div class="table-responsive"><table class="table ps-table ps-table--compact mb-0">
+            <thead><tr><th scope="col">Entry</th><th scope="col" class="text-end">Amount</th><th scope="col" class="text-end">Balance after</th><th scope="col">At</th></tr></thead>
+            <tbody id="drawer-ledger"></tbody></table></div>
+          <p class="ps-drawer-empty" id="drawer-ledger-empty" hidden>No ledger entry: the wallet has not been credited for this payment.</p>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal fade" id="escalate-modal" tabindex="-1" aria-labelledby="escalate-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <form class="modal-content" id="escalate-form" novalidate>
+        <div class="modal-header">
+          <h2 class="modal-title fs-5" id="escalate-title">Escalate this case?</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cancel"></button>
+        </div>
+        <div class="modal-body">
+          <p class="mb-3">Automatic crediting stops for this payment and the customer sees <strong>Under review</strong>. Status checks
+            continue, and only an authorised resolution can clear it.</p>
+          <label for="escalate-note" class="form-label">Note for the team <span class="text-secondary">(optional)</span></label>
+          <textarea id="escalate-note" class="form-control" maxlength="200" rows="3" aria-describedby="note-help note-count"></textarea>
+          <div class="ps-row mt-1"><small id="note-help" class="text-secondary">Don’t include names, phone numbers or account details.</small>
+            <small id="note-count" class="ps-count" aria-live="polite">0/200</small></div>
+          <div id="escalate-error" class="ps-banner ps-banner--danger mt-3" role="alert" hidden><i class="bi bi-exclamation-octagon" aria-hidden="true"></i><p></p></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-danger" id="escalate-confirm">
+            <span class="spinner-border spinner-border-sm" aria-hidden="true" hidden></span><span data-label>Escalate case</span></button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-container position-fixed bottom-0 end-0 p-3">
+    <div id="ps-toast" class="toast ps-toast" role="status" aria-live="polite" aria-atomic="true" data-bs-delay="4000">
+      <div class="toast-body"><i class="bi bi-check-circle-fill" aria-hidden="true"></i><span></span></div>
+    </div>
+  </div>
+
+  <template id="tpl-fact"><div><dt></dt><dd></dd></div></template>
+  <template id="tpl-audit"><li class="ps-audit-item"><div class="ps-audit-head"><code class="ps-audit-action"></code><span class="ps-audit-actor"></span></div>
+    <time class="ps-audit-time"></time><p class="ps-audit-details"></p></li></template>
+  <template id="tpl-row"><tr></tr></template>
+
+  <script type="module" th:src="@{/js/admin.js}"></script>
+</main>
+</body>
+</html>
