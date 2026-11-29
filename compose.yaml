@@ -1,4 +1,11 @@
 name: payshield
+# Full stack:      docker compose up --build        -> http://localhost:8080 (app), http://localhost:8090 (simulator)
+# Local dev (IDE): docker compose up -d postgres     -> run app/simulator from Maven against this database
+# Every secret comes from .env (copy .env.example); compose refuses to start when a required one is missing.
+x-secrets: &webhook-secret
+  PAYSHIELD_WEBHOOK_SECRET: ${PAYSHIELD_WEBHOOK_SECRET:?set PAYSHIELD_WEBHOOK_SECRET in .env}
+  PAYSHIELD_WEBHOOK_SECRET_NEXT: ${PAYSHIELD_WEBHOOK_SECRET_NEXT:-}
+
 services:
   postgres:
     image: postgres:17.12-alpine
@@ -14,5 +21,39 @@ services:
       timeout: 3s
       retries: 12
     restart: unless-stopped
+
+  simulator:
+    build: { context: ., target: simulator }
+    image: payshield/simulator:local
+    environment:
+      <<: *webhook-secret
+      SIM_API_KEY: ${SIM_API_KEY:?set SIM_API_KEY in .env}
+      SIM_ADMIN_TOKEN: ${SIM_ADMIN_TOKEN:?set SIM_ADMIN_TOKEN in .env}
+      SIM_WEBHOOK_URL: http://app:8080/api/v1/webhooks/simupi
+      SPRING_PROFILES_ACTIVE: ${SIM_PROFILES:-chaos}          # chaos: the /sim/panel fault-injection page
+      SIM_CHAOS_HORIZON: ${SIM_CHAOS_HORIZON:-0s}             # 0s: only episodes you inject; e.g. 7d for a seeded timeline
+    ports: ["127.0.0.1:8090:8090"]
+    restart: unless-stopped
+
+  app:
+    build: { context: ., target: app }
+    image: payshield/app:local
+    depends_on:
+      postgres: { condition: service_healthy }
+      simulator: { condition: service_healthy }
+    environment:
+      <<: *webhook-secret
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-payshield}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      SIM_BASE_URL: http://simulator:8090
+      SIM_API_KEY: ${SIM_API_KEY:?set SIM_API_KEY in .env}
+      SPRING_PROFILES_ACTIVE: ${APP_PROFILES:-demo}           # demo: seeds the two demo users from the passwords below
+      PAYSHIELD_DEMO_CUSTOMER_PASSWORD: ${PAYSHIELD_DEMO_CUSTOMER_PASSWORD:-}
+      PAYSHIELD_DEMO_ADMIN_PASSWORD: ${PAYSHIELD_DEMO_ADMIN_PASSWORD:-}
+      PAYSHIELD_COOKIE_SECURE: ${PAYSHIELD_COOKIE_SECURE:-false}   # true behind HTTPS
+    ports: ["127.0.0.1:8080:8080"]
+    restart: unless-stopped
+
 volumes:
   pgdata:

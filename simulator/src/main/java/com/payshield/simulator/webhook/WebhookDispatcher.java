@@ -9,6 +9,7 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.slf4j.Logger;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -64,6 +65,7 @@ public class WebhookDispatcher {
             try {
                 var status = client.post().uri(props.webhookUrl()).contentType(MediaType.APPLICATION_JSON)
                     .header("PayShield-Signature", WebhookSigner.header(secret, clock.instant().getEpochSecond(), body))
+                    .headers(h -> { String cid = MDC.get("correlationId"); if (cid != null && cid.matches("[A-Za-z0-9-]{8,64}")) h.set("X-Correlation-Id", cid); })
                     .body(body).retrieve().onStatus(s -> true, (req, res) -> {}).toBodilessEntity().getStatusCode();
                 log.info("webhook event={} type={} attempt={} status={}", event.eventId(), event.type(), attempt, status.value());
                 if (!status.is5xxServerError()) return;

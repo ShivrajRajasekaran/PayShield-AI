@@ -12,7 +12,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** Schema conventions (CLAUDE.md invariant 1, postgresql skill) and index usability for the due-job queries. */
 class SchemaGuardsIT extends IntegrationTestBase {
     static final List<String> TABLES = List.of("customers", "wallets", "topup_intents", "risk_assessments", "payment_attempts",
-        "provider_events", "webhook_rejections", "wallet_entries", "reconciliation_cases", "audit_events");
+        "provider_events", "webhook_rejections", "wallet_entries", "reconciliation_cases", "audit_events",
+        "payment_requests");                                                    // V3: idempotent pay
 
     @Autowired JdbcClient jdbc;
     @Autowired TransactionTemplate tx;

@@ -20,6 +20,23 @@ spring:
     include-message: never
 server:
   port: 8080
+  servlet.session:
+    timeout: 30m
+    # Lax: the session survives top-level navigation but is never sent on cross-site POSTs (CSRF defence in depth).
+    # Secure: set PAYSHIELD_COOKIE_SECURE=true behind HTTPS (any non-localhost deployment); plain-HTTP localhost needs false.
+    cookie: { http-only: true, same-site: lax, name: PSSESSION, secure: "${PAYSHIELD_COOKIE_SECURE:false}" }
+# §14 API docs (OpenAPI 3.1 + Swagger UI) at /v3/api-docs and /swagger-ui/index.html: ADMIN only (SecurityConfig).
+springdoc:
+  api-docs: { version: openapi_3_1, enabled: "${PAYSHIELD_API_DOCS_ENABLED:true}" }   # false to remove the docs entirely
+  paths-to-match: /api/v1/**              # the JSON API only: no pages, no actuator
+  show-actuator: false
+  default-produces-media-type: application/json
+  swagger-ui:
+    enabled: "${PAYSHIELD_API_DOCS_ENABLED:true}"
+    supported-submit-methods: [get]       # "Try it out" for reads only: no money moves from a docs page
+    display-request-duration: true
+    operations-sorter: method
+    tags-sorter: alpha
 management:
   endpoints.web.exposure.include: health,info,metrics
   endpoint.health:
@@ -29,6 +46,20 @@ logging:
   pattern.level: "%5p [cid=%X{correlationId:-}]"
 payshield:
   scheduling.enabled: true
+  reconciliation:
+    enabled: ${PAYSHIELD_RECONCILIATION_ENABLED:true}
+    interval: 5s                     # simulator pacing; a real provider's rate limits govern production polling
+    batch-size: 20
+    lease: 30s                       # > any check (lookup read-timeout 3s + two short transactions)
+    backoff-initial: 5s              # retry n waits initial x 2^n, capped
+    backoff-max: 5m
+    escalate-after: 30m              # operational SLA from case opening
+  webhook:
+    # current, next (rotation): an unset _NEXT is dropped; startup fails without a >= 32-char current secret
+    secrets: ${PAYSHIELD_WEBHOOK_SECRET:},${PAYSHIELD_WEBHOOK_SECRET_NEXT:}
+    tolerance: 300s                  # replay window for the signed timestamp, either direction
+    max-body-bytes: 65536
+    rejection-retention: 7d          # refused (unauthenticated) deliveries; purged hourly in bounded batches
   provider.simupi:
     base-url: ${SIM_BASE_URL:http://localhost:8090}
     api-key: ${SIM_API_KEY:}

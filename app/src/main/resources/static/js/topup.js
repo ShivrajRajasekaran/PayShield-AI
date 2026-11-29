@@ -14,7 +14,9 @@ function init(page) {
   const url = `/api/v1/topups/${encodeURIComponent(intentId)}`;
   const pageError = document.getElementById('page-error');
   const RELOADED = 'ps-topup-reloaded', AUTO_RELOAD = 'ps-topup-auto-reload';
-  const payKey = newIdempotencyKey(); // a retried Pay click joins the same attempt server-side
+  // One key per page load: a retried Pay click (e.g. after a network error) replays server-side and never pays twice.
+  // A gate refusal does not use the key up; every successful Pay reloads the page, which brings a fresh key.
+  const payKey = newIdempotencyKey();
   const istTime = new Intl.DateTimeFormat('en-IN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Kolkata' });
 
   // A back/forward-cache restore would show a stale status (and possibly a stuck busy button).
@@ -67,7 +69,8 @@ function init(page) {
       await api(`${url}/pay`, { method: 'POST', body: { acknowledgeRisk: risk?.acknowledged() ?? false }, idempotencyKey: payKey });
       reload(true);
     } catch (err) {
-      if (err.code === 'INTENT_NOT_PAYABLE') { reload(true); return; } // state moved on (expired, already paying)
+      // State moved on: expired/already paying, or an earlier (unanswered) request with this key already reached the server.
+      if (err.code === 'INTENT_NOT_PAYABLE' || err.code === 'IDEMPOTENCY_KEY_REUSED') { reload(true); return; }
       risk ? risk.setBusy(false) : busy(pay, false);
       // The gate refused (expired check, outage, missing acknowledgement): nothing was sent; show why and re-assess.
       if (GATE_CODES.has(err.code) && risk) { risk.assess({ note: err.message }); return; }

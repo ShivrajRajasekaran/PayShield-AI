@@ -1,5 +1,8 @@
 package com.payshield.mltraining;
 
+import com.payshield.mltraining.benchmark.Benchmark;
+import com.payshield.mltraining.benchmark.BenchmarkReport;
+import com.payshield.mltraining.benchmark.ComparisonD;
 import com.payshield.mltraining.dataset.CsvWriter;
 import com.payshield.mltraining.dataset.DatasetGenerator;
 import com.payshield.mltraining.dataset.Example;
@@ -7,7 +10,9 @@ import com.payshield.mltraining.dataset.Splits;
 import com.payshield.mltraining.dataset.Splitter;
 import com.payshield.mltraining.train.Trainer;
 import com.payshield.riskmodel.artifact.ModelArtifacts;
+import com.payshield.riskmodel.RuleBasedRiskPredictor;
 import com.payshield.riskmodel.artifact.ModelLoadException;
+import com.payshield.riskmodel.tribuo.TribuoRiskPredictor;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.file.Files;
@@ -23,12 +28,18 @@ public final class Cli {
     static final String USAGE = """
         usage: generate [--seed=42] [--days=14] [--out=ml-training/out]
                train    [--seed=42] [--days=14] [--version=risk-lr-v1] [--out=app/src/main/resources/models/risk-lr-v1]
-               evaluate [--seed=42] [--days=14] [--model=app/src/main/resources/models/risk-lr-v1] [--report=docs/evaluation-results.md]""";
+               evaluate [--seed=42] [--days=14] [--model=app/src/main/resources/models/risk-lr-v1] [--report=docs/evaluation-results.md]
+               benchmark [--seed=42] [--days=14] [--model=app/src/main/resources/models/risk-lr-v1] [--high-from=30] [--report=docs/evaluation-results.md]
+               comparison-d [--input=docs/eval/comparison-d.json] [--report=docs/evaluation-results.md]""";
     static final Duration PURGE = Duration.ofHours(1);
     private static final Map<String, Map<String, String>> DEFAULTS = Map.of(
         "generate", Map.of("seed", "42", "days", "14", "out", "ml-training/out"),
         "train", Map.of("seed", "42", "days", "14", "version", "risk-lr-v1", "out", "app/src/main/resources/models/risk-lr-v1"),
-        "evaluate", Map.of("seed", "42", "days", "14", "model", "app/src/main/resources/models/risk-lr-v1", "report", "docs/evaluation-results.md"));
+        "evaluate", Map.of("seed", "42", "days", "14", "model", "app/src/main/resources/models/risk-lr-v1", "report", "docs/evaluation-results.md"),
+        // high-from = the app's payshield.risk.bands.high-from (D3): the HIGH warning that needs an acknowledgement
+        "benchmark", Map.of("seed", "42", "days", "14", "model", "app/src/main/resources/models/risk-lr-v1", "report", "docs/evaluation-results.md",
+                            "high-from", "30"),
+        "comparison-d", Map.of("seed", "42", "days", "14", "input", "docs/eval/comparison-d.json", "report", "docs/evaluation-results.md"));
     private Cli() {}
 
     public static void main(String[] args) {
@@ -62,16 +73,42 @@ public final class Cli {
                     out.println("validation " + r.validation());
                     out.println("test       " + r.test());
                 }
+                case "benchmark" -> {
+                    int highFrom = Integer.parseInt(opts.get("high-from"));
+                    if (highFrom < 1 || highFrom > 100) { out.println("--high-from must be 1..100\n" + USAGE); return 2; }
+                    var s = split(cfg);
+                    var tribuo = TribuoRiskPredictor.load(Path.of(opts.get("model")));
+                    var rules = new RuleBasedRiskPredictor();
+                    var result = Benchmark.compare(scored(s.test(), rules, tribuo), scored(s.validation(), rules, tribuo), highFrom, seed);
+                    ReportSections.replace(Path.of(opts.get("report")), "benchmark",
+                        BenchmarkReport.render(result, seed, days, s.test().size(), tribuo.version(), rules.version()));
+                    out.println("wrote " + Path.of(opts.get("report")).toAbsolutePath());
+                }
+                case "comparison-d" -> {
+                    ReportSections.replace(Path.of(opts.get("report")), "comparison-d", ComparisonD.render(ComparisonD.read(Path.of(opts.get("input")))));
+                    out.println("wrote " + Path.of(opts.get("report")).toAbsolutePath());
+                }
                 default -> {
                     Evaluation.write(Path.of(opts.get("report")), Evaluation.run(seed, days, Path.of(opts.get("model")), split(cfg)));
                     out.println("wrote " + Path.of(opts.get("report")).toAbsolutePath());
                 }
             }
             return 0;
-        } catch (IOException | ModelLoadException e) {
-            out.println(args[0] + " failed: " + e.getMessage());
+        } catch (IOException | ModelLoadException | IllegalArgumentException | tools.jackson.core.JacksonException e) {
+            out.println(args[0] + " failed: " + e.getMessage());          // NumberFormatException is an IllegalArgumentException
             return 1;
         }
+    }
+
+    /** Both predictors' outputs for the same attempts, through the serving code path (probability for the model, index for the rules). */
+    static Benchmark.Scored scored(List<Example> xs, RuleBasedRiskPredictor rules, TribuoRiskPredictor model) {
+        int n = xs.size();
+        boolean[] y = new boolean[n]; int[] ruleIndex = new int[n]; double[] p = new double[n];
+        for (int i = 0; i < n; i++) {
+            var e = xs.get(i);
+            y[i] = e.delayed(); ruleIndex[i] = rules.predict(e.features()).riskIndex(); p[i] = model.predict(e.features()).probability();
+        }
+        return new Benchmark.Scored(y, ruleIndex, p);
     }
 
     /** Splits the horizon 9 : 2 : 3 (train : validation : test), i.e. days 1–9, 10–11, 12–14 for the default 14 days. */

@@ -55,6 +55,8 @@
         </a>
       </li>
     </ul>
+    <!--/* TopupService.recent returns at most 10 (findTop10...): a full list means older top-ups exist. */-->
+    <p class="ps-list-note" th:if="${#lists.size(topups) == 10}" data-testid="history-limit">Showing your 10 most recent top-ups.</p>
   </section>
   <script type="module" th:src="@{/js/wallet.js}"></script>
 </main>

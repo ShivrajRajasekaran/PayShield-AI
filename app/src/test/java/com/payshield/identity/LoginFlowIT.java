@@ -76,6 +76,26 @@ class LoginFlowIT extends IntegrationTestBase {
            .andExpect(redirectedUrl("/login?error"));
     }
 
+    /** Brute force: after five wrong passwords even the RIGHT one is refused, without checking it, until the cooldown ends. */
+    @Test void repeatedFailuresLockTheAccountTemporarily() throws Exception {
+        var credentials = register(Role.CUSTOMER);
+        for (int i = 0; i < LoginThrottle.FREE_FAILURES; i++)
+            mvc.perform(post("/login").with(csrf()).param("username", credentials.email()).param("password", "wrong-" + i))
+               .andExpect(redirectedUrl("/login?error"));
+        mvc.perform(post("/login").with(csrf()).param("username", credentials.email()).param("password", credentials.password()))
+           .andExpect(redirectedUrl("/login?locked"));
+        mvc.perform(get("/login").param("locked", ""))
+           .andExpect(content().string(containsString("Too many sign-in attempts")));
+    }
+
+    /** Anti-enumeration holds under the lock too: an unknown email is throttled exactly like a real one. */
+    @Test void unknownEmailIsThrottledLikeARealOne() throws Exception {
+        String unknown = UUID.randomUUID() + "@payshield.test";
+        for (int i = 0; i < LoginThrottle.FREE_FAILURES; i++)
+            mvc.perform(post("/login").with(csrf()).param("username", unknown).param("password", "wrong")).andExpect(redirectedUrl("/login?error"));
+        mvc.perform(post("/login").with(csrf()).param("username", unknown).param("password", "wrong")).andExpect(redirectedUrl("/login?locked"));
+    }
+
     private record Credentials(String email, String password) {}
 
     private Credentials register(Role role) {

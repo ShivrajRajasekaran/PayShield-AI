@@ -8,7 +8,10 @@ import com.payshield.payment.provider.ProviderPaymentSnapshot;
 import com.payshield.payment.provider.RecoveryEvidence;
 import com.payshield.payment.state.ProviderStatus;
 import com.payshield.payment.state.RecoveryStatus;
+import com.payshield.payment.state.RecoveryStatusTransitions;
 import com.payshield.payment.state.TransitionResult;
+import com.payshield.payment.state.WalletStatus;
+import com.payshield.wallet.WalletReversalService;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
@@ -29,9 +32,10 @@ public class PaymentStateService {
     public record ApplyResult(TransitionResult transition, boolean quarantined, boolean creditDue) {}
 
     private final PaymentLocks locks; private final PaymentProperties props; private final AuditLog audit; private final Clock clock;
+    private final WalletReversalService reversals;
 
-    PaymentStateService(PaymentLocks locks, PaymentProperties props, AuditLog audit, Clock clock) {
-        this.locks = locks; this.props = props; this.audit = audit; this.clock = clock;
+    PaymentStateService(PaymentLocks locks, PaymentProperties props, AuditLog audit, Clock clock, WalletReversalService reversals) {
+        this.locks = locks; this.props = props; this.audit = audit; this.clock = clock; this.reversals = reversals;
     }
 
     /**
@@ -91,18 +95,52 @@ public class PaymentStateService {
             return new ApplyResult(TransitionResult.NO_OP, true, false);
         }
         if (a.getProviderReference() == null) a.bindProviderReference(snap.providerReference());
-        // Interim rule until Task 3.4 applies recovery evidence: money may be going back, so record the status, never
-        // credit, and leave it to a person. Escalating BEFORE the status keeps a FAILED attempt's intent blocked.
-        // Audited once, when it escalates: duplicate deliveries of the same evidence add nothing.
+        // Recovery BEFORE status: a refund/reversal under way must keep a FAILED attempt's intent blocked (freeIntent).
         boolean recovery = snap.recovery() != RecoveryEvidence.NONE;
-        boolean newlyEscalated = recovery && a.getRecoveryStatus() != RecoveryStatus.ESCALATED;
-        if (recovery) a.escalate(now);
+        if (recovery) applyRecovery(a, snap.recovery(), source, now);
         var t = applyStatus(locked, snap.status(), source, now);
-        if (recovery) keepDue(a, now);
-        if (newlyEscalated)
-            audit.record("payment_attempt", attemptId, Actor.provider(a.getProvider()), "PROVIDER_RECOVERY_UNHANDLED",
-                         Map.of("recovery", snap.recovery().name(), "source", source));
+        // after the status: a terminal status clears next_check_at, but a refund still pending must stay due
+        if (recovery) scheduleRecoveryCheck(a, now);
+        // evidence that money is going back never leads to a credit, even alongside SUCCEEDED
         return new ApplyResult(t, false, !recovery && t != TransitionResult.CONFLICT && creditDue(a));
+    }
+
+    /**
+     * Task 3.4: verified provider evidence that money went back. REVERSED/REFUNDED on a credited wallet posts ONE
+     * compensating REVERSAL entry in this transaction (lock order intent → attempt → wallet); if the money was already
+     * spent, it escalates instead (never a negative balance). REFUND_PENDING records the state only and keeps the attempt
+     * due, so reconciliation looks again until the provider confirms the refund. An ESCALATED attempt moves no money
+     * automatically, in either direction. Duplicates are silent; a stale step backwards (REFUNDED then REFUND_PENDING) is
+     * ignored and audited.
+     */
+    private void applyRecovery(PaymentAttempt a, RecoveryEvidence evidence, String source, Instant now) {
+        var target = switch (evidence) {
+            case REVERSED -> RecoveryStatus.REVERSED;
+            case REFUND_PENDING -> RecoveryStatus.REFUND_PENDING;
+            case REFUNDED -> RecoveryStatus.REFUNDED;
+            case NONE -> throw new IllegalArgumentException("no recovery evidence");
+        };
+        var current = a.getRecoveryStatus();
+        var provider = Actor.provider(a.getProvider());
+        if (current == target) return;
+        if (current == RecoveryStatus.ESCALATED) {
+            audit.record("payment_attempt", a.getId(), provider, "RECOVERY_EVIDENCE_WHILE_ESCALATED", Map.of("recovery", target.name(), "source", source));
+            return;
+        }
+        if (!RecoveryStatusTransitions.allowed(current, target)) {
+            audit.record("payment_attempt", a.getId(), provider, "STALE_RECOVERY_IGNORED",
+                         Map.of("current", current.name(), "reported", target.name(), "source", source));
+            return;
+        }
+        boolean returnsMoney = target != RecoveryStatus.REFUND_PENDING;
+        if (returnsMoney && a.getWalletStatus() == WalletStatus.CREDITED && !reversals.reverseCredit(a, source, now)) {
+            a.setRecovery(RecoveryStatus.ESCALATED, now);                // also from REFUND_PENDING, unlike escalate()
+            keepDue(a, now);
+            audit.record("payment_attempt", a.getId(), Actor.SYSTEM, "REVERSAL_EXCEEDS_BALANCE", Map.of("recovery", target.name(), "source", source));
+            return;
+        }
+        a.setRecovery(target, now);
+        audit.record("payment_attempt", a.getId(), provider, "RECOVERY_" + target.name(), Map.of("source", source));
     }
 
     /**
@@ -149,6 +187,15 @@ public class PaymentStateService {
         if (holding && (t == TransitionResult.APPLIED || t == TransitionResult.NO_OP) && a.getRecoveryStatus() == RecoveryStatus.RECONCILIATION_PENDING)
             a.setRecovery(RecoveryStatus.NONE, now);
         return t;
+    }
+
+    /** REFUND_PENDING stays due until confirmed; REFUNDED/REVERSED are settled for good (an escalation keeps its own check). */
+    private void scheduleRecoveryCheck(PaymentAttempt a, Instant now) {
+        switch (a.getRecoveryStatus()) {
+            case REFUND_PENDING -> { if (a.getNextCheckAt() == null) a.scheduleCheck(now.plus(props.unknownRecheck())); }
+            case REFUNDED, REVERSED -> a.scheduleCheck(null);
+            default -> { }
+        }
     }
 
     private static void escalate(PaymentAttempt a, Instant now) { a.escalate(now); keepDue(a, now); }

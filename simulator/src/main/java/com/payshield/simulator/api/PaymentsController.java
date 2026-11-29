@@ -29,6 +29,7 @@ class PaymentsController {
     record PaymentResponse(String providerReference, String merchantReference, long amountPaise, String currency, String status, String recovery) {
         static PaymentResponse of(SimPayment p) { return new PaymentResponse(p.providerReference(), p.merchantReference(), p.amountPaise(), p.currency(), p.status().name(), p.recovery().name()); }
     }
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(PaymentsController.class);
     private final SimPaymentStore store; private final ScenarioEngine engine; private final boolean forcingAllowed;
     PaymentsController(SimPaymentStore store, ScenarioEngine engine, Environment env) {
         this.store = store; this.engine = engine; this.forcingAllowed = env.matchesProfiles("chaos | test");
@@ -50,6 +51,7 @@ class PaymentsController {
         long recorded = scenario == Scenario.AMOUNT_MISMATCH ? req.amountPaise() + 100 : req.amountPaise();
         return switch (store.create(key, req.merchantReference(), recorded, req.currency(), hash, scenario)) {
             case CreateResult.Created c -> {
+                log.info("payment created merchantRef={} scenario={} status={}", c.p().merchantReference(), scenario, c.p().status());
                 if (engine.onCreated(c.p())) engine.holdReply();          // accepted, but answered after the merchant gave up
                 yield ResponseEntity.status(HttpStatus.CREATED).body(PaymentResponse.of(c.p()));
             }
@@ -60,7 +62,9 @@ class PaymentsController {
 
     @GetMapping("/{merchantReference}")
     ResponseEntity<PaymentResponse> lookup(@PathVariable String merchantReference) {
-        return store.find(merchantReference).map(PaymentResponse::of).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
+        var found = store.find(merchantReference);
+        log.info("payment lookup found={} status={}", found.isPresent(), found.map(p -> p.status().name()).orElse("-"));
+        return found.map(PaymentResponse::of).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
     }
 
     private static Scenario parse(String name) {

@@ -50,6 +50,20 @@ class HealthyFlowTest extends SimulatorTestBase {
         assertThat(lookup.getBody()).containsEntry("status", "SUCCEEDED");
     }
 
+    /** Task 3.7: the app's correlation id on create is echoed, and the payment's later webhook carries it back to the app. */
+    @Test void theCreatingRequestsCorrelationIdTravelsOnItsWebhook() {
+        String ref = "corr-" + java.util.UUID.randomUUID();
+        var res = client(KEY).post().uri("/sim/v1/payments").header("Idempotency-Key", "ps-" + ref).header("X-Correlation-Id", "app-cid-12345678")
+            .contentType(MediaType.APPLICATION_JSON).body(Map.of("merchantReference", ref, "amountPaise", 50_000, "currency", "INR"))
+            .retrieve().toBodilessEntity();
+        assertThat(res.getHeaders().getFirst("X-Correlation-Id")).isEqualTo("app-cid-12345678");
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertThat(deliveries(ref)).isNotEmpty());
+        assertThat(deliveries(ref).getFirst().getHeader("X-Correlation-Id")).isEqualTo("app-cid-12345678");
+
+        var bad = client(KEY).get().uri("/sim/v1/payments/{r}", ref).header("X-Correlation-Id", "<script>").retrieve().toBodilessEntity();
+        assertThat(bad.getHeaders().getFirst("X-Correlation-Id")).matches("[0-9a-f-]{36}");     // replaced, never reflected
+    }
+
     @Test void sameIdempotencyKeyReplaysAndDifferentBodyConflicts() {
         var first = create(KEY, "ps-22222222-bbbb", 50_000);
         var again = create(KEY, "ps-22222222-bbbb", 50_000);

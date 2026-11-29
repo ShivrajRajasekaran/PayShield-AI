@@ -156,6 +156,27 @@ class PaymentAttemptTest {
         assertThat(a.getNextCheckAt()).isEqualTo(T2);
     }
 
+    /** Wallet credit state is monotonic: a credit (or its reversal) is never downgraded to "failed", and only success is creditable. */
+    @ParameterizedTest @EnumSource(value = WalletStatus.class, names = {"CREDITED", "REVERSED"})
+    void markCreditExceptionNeverDowngradesACredit(WalletStatus from) {
+        var a = in(ProviderStatus.SUCCEEDED, from, RecoveryStatus.NONE);
+        assertThatThrownBy(() -> a.markCreditException(T1, T2)).isInstanceOf(IllegalStateException.class);
+        assertThat(a.getWalletStatus()).isEqualTo(from);
+    }
+
+    @ParameterizedTest @EnumSource(value = ProviderStatus.class, names = "SUCCEEDED", mode = EnumSource.Mode.EXCLUDE)
+    void aCreditExceptionRequiresVerifiedSuccess(ProviderStatus p) {
+        var a = in(p, WalletStatus.NOT_CREDITED, RecoveryStatus.NONE);
+        assertThatThrownBy(() -> a.markCreditException(T1, T2)).isInstanceOf(IllegalStateException.class);
+        assertThat(a.getWalletStatus()).isEqualTo(WalletStatus.NOT_CREDITED);
+    }
+
+    @Test void aRepeatedCreditFailureStaysACreditException() {
+        var a = in(ProviderStatus.SUCCEEDED, WalletStatus.CREDIT_EXCEPTION, RecoveryStatus.RECONCILIATION_PENDING);
+        a.markCreditException(T1, T2);
+        assertThat(a.getWalletStatus()).isEqualTo(WalletStatus.CREDIT_EXCEPTION);
+    }
+
     @Test void markCreditExceptionOpensReconciliationFromNone() {
         var a = in(ProviderStatus.SUCCEEDED, WalletStatus.NOT_CREDITED, RecoveryStatus.NONE);
         a.markCreditException(T1, T2);
@@ -191,7 +212,9 @@ class PaymentAttemptTest {
     static final Set<String> FORBIDDEN_RECOVERY = Set.of(
             "REFUNDED/NONE", "REFUNDED/RECONCILIATION_PENDING", "REFUNDED/REFUND_PENDING", "REFUNDED/REVERSED", "REFUNDED/ESCALATED",
             "REVERSED/NONE", "REVERSED/RECONCILIATION_PENDING", "REVERSED/REFUND_PENDING", "REVERSED/REFUNDED", "REVERSED/ESCALATED",
-            "REFUND_PENDING/NONE", "REFUND_PENDING/RECONCILIATION_PENDING");
+            "REFUND_PENDING/NONE", "REFUND_PENDING/RECONCILIATION_PENDING",
+            // an escalation is cleared only by an authorised resolution (Task 3.9), never by a status write
+            "ESCALATED/NONE", "ESCALATED/RECONCILIATION_PENDING");
 
     static Stream<String> allRecoveryPairs() {
         return Stream.of(RecoveryStatus.values()).flatMap(f -> Stream.of(RecoveryStatus.values()).map(t -> f + "/" + t));

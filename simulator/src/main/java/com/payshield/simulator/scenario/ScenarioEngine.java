@@ -28,6 +28,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 
 /**
@@ -141,14 +142,14 @@ public class ScenarioEngine implements AutoCloseable {
 
     private void sendCopies(WebhookEvent event, int copies) {
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            for (int i = 0; i < copies; i++) pool.execute(() -> webhooks.send(event, props.webhookSecret()));
+            for (int i = 0; i < copies; i++) pool.execute(withContext(MDC.getCopyOfContextMap(), () -> webhooks.send(event, props.webhookSecret())));
         }
     }
 
     /** Appends to this payment's delivery chain (see the class comment); the chain entry is dropped once it drains. */
     private void deliver(String ref, Runnable delivery) {
         var next = deliveryChains.compute(ref, (k, prev) ->
-            (prev == null ? CompletableFuture.<Void>completedFuture(null) : prev).thenRunAsync(logged(ref, delivery), workers));
+            (prev == null ? CompletableFuture.<Void>completedFuture(null) : prev).thenRunAsync(withContext(MDC.getCopyOfContextMap(), logged(ref, delivery)), workers));
         next.whenComplete((v, e) -> deliveryChains.remove(ref, next));
     }
 
@@ -170,14 +171,28 @@ public class ScenarioEngine implements AutoCloseable {
 
     /** Executors swallow (timer) or print to stderr (virtual threads) what a task throws, so every hop logs via SLF4J instead. */
     void after(Duration delay, String merchantRef, Runnable task) {
+        var context = MDC.getCopyOfContextMap();                   // the creating request's correlation id
         try {
             timer.schedule(() -> {
-                try { workers.execute(logged(merchantRef, task)); }
+                try { workers.execute(withContext(context, logged(merchantRef, task))); }
                 catch (RejectedExecutionException e) { rejected(merchantRef); }
             }, delay.toMillis(), TimeUnit.MILLISECONDS);
         } catch (RejectedExecutionException e) {
             rejected(merchantRef);
         }
+    }
+
+    /**
+     * Runs {@code task} with the MDC captured where it was scheduled, so a payment's later webhooks carry (and log) the
+     * correlation id of the request that created it.
+     */
+    private static Runnable withContext(Map<String, String> context, Runnable task) {
+        return () -> {
+            var previous = MDC.getCopyOfContextMap();
+            if (context == null) MDC.clear(); else MDC.setContextMap(context);
+            try { task.run(); }
+            finally { if (previous == null) MDC.clear(); else MDC.setContextMap(previous); }
+        };
     }
 
     private static Runnable logged(String merchantRef, Runnable task) {

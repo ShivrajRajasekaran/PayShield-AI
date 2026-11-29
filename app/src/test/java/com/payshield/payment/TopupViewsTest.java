@@ -92,6 +92,8 @@ class TopupViewsTest {
         var v = TopupViews.of(i, a, EXPIRY);
         assertThat(v.view()).isEqualTo(CustomerView.EXPIRED);
         assertThat(v.canPay()).isFalse();
+        // truthfulness: a payment WAS attempted, so "expired before payment" would be false
+        assertThat(v.message()).contains("failed payment").doesNotContain("before payment");
     }
 
     @Test void openIntentWithACleanlyFailedAttemptShowsFailedAndMayRetry() {

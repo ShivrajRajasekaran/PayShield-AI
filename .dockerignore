@@ -1,0 +1,19 @@
+# Only sources and build files go into the build context: no secrets, history, outputs or docs.
+.git
+.gitattributes
+.claude
+.idea
+.vscode
+.env
+.env.*
+!.env.example
+**/target
+ml-training/out
+docs
+scripts
+*.md
+*.log
+**/.playwright-cli
+compose.yaml
+Dockerfile
+.dockerignore

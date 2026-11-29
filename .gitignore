@@ -1,10 +1,35 @@
+# build output
 target/
 *.class
+ml-training/out/
+.mvn/wrapper/maven-wrapper.jar
+
+# secrets: only the placeholder template is committed
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+
+# logs, crash dumps, temp
 *.log
+hs_err_pid*.log
+replay_pid*.log
+*.tmp
+*.bak
+*.swp
+
+# IDE / OS
 .idea/
 *.iml
 .vscode/
-.env
-.mvn/wrapper/maven-wrapper.jar
-ml-training/out/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# tooling
+.playwright-cli/
 .claude/settings.local.json

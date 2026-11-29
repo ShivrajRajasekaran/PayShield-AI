@@ -21,9 +21,11 @@ public final class IdempotencyKeys {
     }
 
     /** Lowercase hex, as ck_topup_intents_request_hash requires. */
-    public static String sha256(String canonical) {
+    public static String sha256(String canonical) { return sha256Bytes(canonical.getBytes(StandardCharsets.UTF_8)); }
+
+    public static String sha256Bytes(byte[] bytes) {
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8)));
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

@@ -11,6 +11,8 @@
     </header>
     <div th:if="${param.error}" id="signin-error" class="ps-banner ps-banner--danger" role="alert">
       <i class="bi bi-exclamation-octagon" aria-hidden="true"></i><p>Email or password is incorrect.</p></div>
+    <div th:if="${param.locked}" class="ps-banner ps-banner--warning" role="alert">
+      <i class="bi bi-hourglass-split" aria-hidden="true"></i><p>Too many sign-in attempts. Wait a few minutes, then try again.</p></div>
     <div th:if="${param.logout}" class="ps-banner ps-banner--pending" role="status">
       <i class="bi bi-info-circle" aria-hidden="true"></i><p>You have signed out.</p></div>
     <div th:if="${param.expired}" class="ps-banner ps-banner--pending" role="status">

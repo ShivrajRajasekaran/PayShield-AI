@@ -52,7 +52,7 @@ class CustomerViewTest {
         "SUCCEEDED, REVERSED,         REVERSED,               REVERSED",
         "SUCCEEDED, CREDITED,         REFUND_PENDING,         REFUND_PENDING",
         "UNKNOWN,   NOT_CREDITED,     ESCALATED,              UNDER_REVIEW",
-        "SUCCEEDED, CREDITED,         ESCALATED,              COMPLETED",
+        "SUCCEEDED, CREDITED,         ESCALATED,              UNDER_REVIEW",
         "SUCCEEDED, REVERSED,         NONE,                   UNDER_REVIEW",
         "SUCCEEDED, REVERSED,         RECONCILIATION_PENDING, UNDER_REVIEW"
     })
@@ -77,13 +77,14 @@ class CustomerViewTest {
     }
 
     @Test
-    void escalatedIsUnderReviewUnlessVerifiedCredited() {
+    /**
+     * Every escalation is contradicted provider evidence (and an escalated attempt is never credited automatically), so a
+     * credit that predates the escalation is disputed: never "Completed" while a person reviews it (decisions.md, Task 3.2).
+     */
+    void escalatedIsAlwaysUnderReview() {
         for (ProviderStatus p : ProviderStatus.values())
-            for (WalletStatus w : WalletStatus.values()) {
-                CustomerView expected = p == ProviderStatus.SUCCEEDED && w == WalletStatus.CREDITED
-                        ? CustomerView.COMPLETED : CustomerView.UNDER_REVIEW;
-                assertThat(CustomerView.derive(p, w, RecoveryStatus.ESCALATED)).as(p + "/" + w).isEqualTo(expected);
-            }
+            for (WalletStatus w : WalletStatus.values())
+                assertThat(CustomerView.derive(p, w, RecoveryStatus.ESCALATED)).as(p + "/" + w).isEqualTo(CustomerView.UNDER_REVIEW);
     }
 
     @ParameterizedTest

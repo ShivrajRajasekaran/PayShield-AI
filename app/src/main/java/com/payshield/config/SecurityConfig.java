@@ -2,6 +2,8 @@ package com.payshield.config;
 
 import com.payshield.common.error.ErrorCode;
 import com.payshield.common.error.Problems;
+import com.payshield.identity.LoginThrottle;
+import com.payshield.identity.LoginThrottleFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -19,18 +21,33 @@ import org.springframework.security.web.access.AccessDeniedHandlerImpl;
 import org.springframework.security.web.access.RequestMatcherDelegatingAccessDeniedHandler;
 import org.springframework.security.web.authentication.DelegatingAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
+import org.springframework.security.web.header.writers.StaticHeadersWriter;
+import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfig {
     static final String WEBHOOKS = "/api/v1/webhooks/*";
+    /** Strict for every app page; the API docs UI alone also allows inline STYLES (Swagger UI sets style attributes). */
+    static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
+        + "connect-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'";
+    static final String DOCS_UI_CSP = CSP.replace("style-src 'self';", "style-src 'self' 'unsafe-inline';");
 
     @Bean
-    SecurityFilterChain web(HttpSecurity http) throws Exception {
-        RequestMatcher api = PathPatternRequestMatcher.withDefaults().matcher("/api/**");
+    SecurityFilterChain web(HttpSecurity http, LoginThrottle throttle) throws Exception {
+        var loginThrottle = new LoginThrottleFilter(throttle);   // brute-force brake on POST /login (after CSRF, before the password check)
+        // Machine clients (fetch, scrapers): 401/403 ProblemDetail, never a 302 to the HTML sign-in page.
+        RequestMatcher api = new OrRequestMatcher(PathPatternRequestMatcher.withDefaults().matcher("/api/**"),
+                                                  PathPatternRequestMatcher.withDefaults().matcher("/actuator/**"),
+                                                  PathPatternRequestMatcher.withDefaults().matcher("/v3/api-docs/**"));
+        RequestMatcher docsUi = new OrRequestMatcher(PathPatternRequestMatcher.withDefaults().matcher("/swagger-ui/**"),
+                                                     PathPatternRequestMatcher.withDefaults().matcher("/swagger-ui.html"));
         var deniedHandlers = new LinkedHashMap<RequestMatcher, AccessDeniedHandler>();
         deniedHandlers.put(api, SecurityConfig::apiAccessDenied);
         var pageDenied = new AccessDeniedHandlerImpl();
@@ -40,9 +57,12 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, WEBHOOKS).permitAll()          // authenticated by HMAC, not session
                 .requestMatchers("/actuator/health/**").permitAll()
                 .requestMatchers("/admin/**", "/api/v1/admin/**", "/actuator/**").hasRole("ADMIN")
+                .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").hasRole("ADMIN")   // API docs: admins only
                 .requestMatchers("/wallet/**", "/topups/**", "/api/v1/wallet/**", "/api/v1/topups/**", "/api/v1/client-health/**").hasRole("CUSTOMER")
                 .anyRequest().authenticated())
-            .formLogin(f -> f.loginPage("/login").defaultSuccessUrl("/", true).permitAll())
+            .formLogin(f -> f.loginPage("/login").permitAll()
+                .successHandler(loginThrottle.successHandler("/")).failureHandler(loginThrottle.failureHandler()))
+            .addFilterBefore(loginThrottle, UsernamePasswordAuthenticationFilter.class)
             .logout(l -> l.logoutSuccessUrl("/login?logout"))
             .csrf(c -> c.ignoringRequestMatchers(                                  // ONLY webhook POSTs
                 PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, WEBHOOKS)))
@@ -60,10 +80,11 @@ public class SecurityConfig {
                     if (ex instanceof CsrfException) response.sendRedirect(request.getContextPath() + "/login?expired");
                     else pageDenied.handle(request, response, ex);
                 })))
+            // exactly ONE Content-Security-Policy per response: two headers would be intersected by the browser
             .headers(h -> h
-                .contentSecurityPolicy(csp -> csp.policyDirectives(
-                    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; "
-                    + "connect-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'self'"))
+                .addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(docsUi, new StaticHeadersWriter("Content-Security-Policy", DOCS_UI_CSP)))
+                .addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(new NegatedRequestMatcher(docsUi),
+                                                                          new StaticHeadersWriter("Content-Security-Policy", CSP)))
                 .referrerPolicy(r -> r.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
                 .frameOptions(f -> f.deny()))
             .build();

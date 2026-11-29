@@ -45,6 +45,40 @@ class CliTest {
             .contains("risk-lr-cli").contains("rules-v1").contains("PR-AUC").contains("Brier").contains("p95").contains("Validation threshold table");
     }
 
+    /** Each generator owns one marked section: re-running one never disturbs (or duplicates) another. */
+    @Test void benchmarkAndEvaluateShareOneReportWithoutClobberingEachOther() throws Exception {
+        Path model = out.resolve("model"), report = out.resolve("eval.md");
+        assertThat(run("train", "--seed=42", "--days=4", "--out=" + model)).isZero();
+        assertThat(run("evaluate", "--seed=42", "--days=4", "--model=" + model, "--report=" + report)).isZero();
+        assertThat(run("benchmark", "--seed=42", "--days=4", "--model=" + model, "--report=" + report)).isZero();
+        String once = Files.readString(report);
+        assertThat(once).contains("<!-- evaluation:start -->", "<!-- benchmark:start -->", "Risk model evaluation",
+            "Deferred attempts are reported separately and are never counted as successful payments", "| A |", "| B |", "| C |", "| C= |");
+        assertThat(run("benchmark", "--seed=42", "--days=4", "--model=" + model, "--report=" + report)).isZero();
+        assertThat(Files.readString(report)).isEqualTo(once);                                      // deterministic and idempotent
+        assertThat(run("evaluate", "--seed=42", "--days=4", "--model=" + model, "--report=" + report)).isZero();
+        assertThat(Files.readString(report)).contains("<!-- benchmark:start -->").containsOnlyOnce("<!-- evaluation:start -->");
+    }
+
+    @Test void comparisonDRendersARunFileIntoItsOwnSection() throws Exception {
+        Path input = out.resolve("d.json"), report = out.resolve("eval.md");
+        Files.writeString(input, """
+            {"generatedAt":"2026-11-28T10:00:00Z","repetitions":1,"windowSeconds":240,"simulatorSeed":42,"delayScale":1.0,
+             "modes":{"on":{"duplicateCredits":0,"payments":[
+                {"scenario":"CALLBACK_LOST","paise":50101,"expected":"COMPLETED","final":"COMPLETED","millis":64210,"credits":1,"reversals":0,"initiations":1,"providerCreates":1}]},
+              "off":{"duplicateCredits":0,"payments":[
+                {"scenario":"CALLBACK_LOST","paise":50101,"expected":"COMPLETED","final":"PENDING","millis":null,"credits":0,"reversals":0,"initiations":1,"providerCreates":1}]}}}""");
+        assertThat(run("comparison-d", "--input=" + input, "--report=" + report)).isZero();
+        assertThat(Files.readString(report)).contains("<!-- comparison-d:start -->", "CALLBACK_LOST", "1/1", "0/1");
+    }
+
+    @Test void benchmarkWithATamperedModelFailsLoudly() throws Exception {
+        Path model = out.resolve("model");
+        assertThat(run("train", "--seed=42", "--days=4", "--out=" + model)).isZero();
+        Files.write(model.resolve("model.tribuo"), new byte[]{9}, java.nio.file.StandardOpenOption.APPEND);
+        assertThat(run("benchmark", "--seed=42", "--days=4", "--model=" + model, "--report=" + out.resolve("x.md"))).isEqualTo(1);
+    }
+
     @Test void evaluateWithATamperedModelFailsLoudly() throws Exception {
         Path model = out.resolve("model");
         assertThat(run("train", "--seed=42", "--days=4", "--out=" + model)).isZero();

@@ -116,8 +116,6 @@ final class Evaluation {
     private static double prevalence(List<Example> xs) { return xs.stream().filter(Example::delayed).count() / (double) xs.size(); }
     private static String fmt(double v) { return Double.isNaN(v) ? "n/a" : String.format(Locale.ROOT, "%.3f", v); }
 
-    static void write(Path report, String markdown) throws IOException {
-        if (report.getParent() != null) Files.createDirectories(report.getParent());
-        Files.writeString(report, markdown);
-    }
+    /** Its own marked section: the benchmark and comparison-D sections of the same report survive a re-run. */
+    static void write(Path report, String markdown) throws IOException { ReportSections.replace(report, "evaluation", markdown); }
 }

@@ -137,33 +137,33 @@ public class PaymentAttempt {
 
     public void markWalletCredited(Instant now) {
         if (!isCreditEligible()) throw new IllegalStateException("attempt is not credit-eligible");
-        walletStatus = WalletStatus.CREDITED; updatedAt = now;
+        moveWallet(WalletStatus.CREDITED, now);
         if (recoveryStatus == RecoveryStatus.RECONCILIATION_PENDING) recoveryStatus = RecoveryStatus.NONE;
         nextCheckAt = null;
     }
-    /** Opens reconciliation from NONE only: a credit failure never de-escalates or overrides a money-returning recovery. */
+    /**
+     * Only a verified, uncredited success can fail to credit (never a credit or its reversal). Opens reconciliation from
+     * NONE only: a credit failure never de-escalates or overrides a money-returning recovery.
+     */
     public void markCreditException(Instant now, Instant nextCheck) {
-        walletStatus = WalletStatus.CREDIT_EXCEPTION; nextCheckAt = nextCheck; updatedAt = now;
+        if (providerStatus != ProviderStatus.SUCCEEDED) throw new IllegalStateException("credit exception without verified success");
+        moveWallet(WalletStatus.CREDIT_EXCEPTION, now);
+        nextCheckAt = nextCheck;
         if (recoveryStatus == RecoveryStatus.NONE) recoveryStatus = RecoveryStatus.RECONCILIATION_PENDING;
     }
     /** Only a credit can be reversed. */
-    public void markWalletReversed(Instant now) {
-        if (walletStatus != WalletStatus.CREDITED) throw new IllegalStateException("wallet is " + walletStatus + ", not CREDITED");
-        walletStatus = WalletStatus.REVERSED; updatedAt = now;
+    public void markWalletReversed(Instant now) { moveWallet(WalletStatus.REVERSED, now); }
+
+    private void moveWallet(WalletStatus to, Instant now) {
+        if (!WalletStatusTransitions.allowed(walletStatus, to)) throw new IllegalStateException("wallet " + walletStatus + " -> " + to + " not allowed");
+        walletStatus = to; updatedAt = now;
     }
 
-    /**
-     * Forward-only: REFUNDED/REVERSED are final, REFUND_PENDING may only resolve or escalate. RECONCILIATION_PENDING → NONE
-     * stays allowed (reconciliation resolving a case). Setting the current value is a no-op.
-     */
+    /** Forward-only, per {@link RecoveryStatusTransitions}. Setting the current value is a no-op. */
     public void setRecovery(RecoveryStatus to, Instant now) {
         if (to == recoveryStatus) return;
-        boolean allowed = switch (recoveryStatus) {
-            case REFUNDED, REVERSED -> false;
-            case REFUND_PENDING -> to == RecoveryStatus.REFUNDED || to == RecoveryStatus.REVERSED || to == RecoveryStatus.ESCALATED;
-            case NONE, RECONCILIATION_PENDING, ESCALATED -> true;
-        };
-        if (!allowed) throw new IllegalStateException("recovery " + recoveryStatus + " -> " + to + " not allowed");
+        if (!RecoveryStatusTransitions.allowed(recoveryStatus, to))
+            throw new IllegalStateException("recovery " + recoveryStatus + " -> " + to + " not allowed");
         recoveryStatus = to; updatedAt = now;
     }
     public void escalate(Instant now) {

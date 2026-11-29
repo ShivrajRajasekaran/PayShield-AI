@@ -39,7 +39,24 @@ public class PaymentVerificationService {
         };
     }
 
+    /**
+     * An operator-requested check. Like {@link #verify}, except that an ESCALATED attempt is looked up once to refresh its
+     * evidence: the status is applied monotonically and audited, but escalation still blocks any credit, and a provider
+     * "not found" never triggers a re-send for a disputed attempt. Never call inside a transaction: performs HTTP.
+     */
+    public Outcome verifyRequested(UUID attemptId) {
+        var a = attempts.findById(attemptId).orElseThrow(PayShieldException::notFound);
+        if (a.getRecoveryStatus() != RecoveryStatus.ESCALATED) return verify(attemptId);
+        return switch (provider.lookup(attemptId.toString())) {
+            case LookupResult.Found f -> { settlement.settle(attemptId, f.snapshot(), "ADMIN_RECHECK"); yield Outcome.UPDATED; }
+            case LookupResult.NotFound nf -> Outcome.NO_CHANGE;
+            case LookupResult.Unavailable u -> Outcome.PROVIDER_UNAVAILABLE;
+        };
+    }
+
+    /** A refund still pending is never resolved: it is looked up until the provider confirms (or denies) it. */
     private static boolean isResolved(PaymentAttempt a) {
+        if (a.getRecoveryStatus() == RecoveryStatus.REFUND_PENDING) return false;
         return a.getProviderStatus() == ProviderStatus.FAILED
             || (a.getProviderStatus() == ProviderStatus.SUCCEEDED && (a.getWalletStatus() == WalletStatus.CREDITED || a.getWalletStatus() == WalletStatus.REVERSED))
             || a.getRecoveryStatus() == RecoveryStatus.REVERSED || a.getRecoveryStatus() == RecoveryStatus.REFUNDED;

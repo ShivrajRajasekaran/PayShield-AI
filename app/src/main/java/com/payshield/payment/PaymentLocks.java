@@ -7,8 +7,9 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Enforces the global lock order topup_intents → payment_attempts. Callers lock reconciliation_cases and then wallets
- * afterwards, in that order, and never hold these locks across a provider HTTP call.
+ * Enforces the global lock order topup_intents → payment_attempts. The pay transaction binds its payment_requests row in
+ * between (V3); callers lock reconciliation_cases and then wallets afterwards, in that order, and never hold these locks
+ * across a provider HTTP call. The webhook inbox (provider_events) takes no lock that outlives one autocommit statement.
  */
 @Component
 public class PaymentLocks {

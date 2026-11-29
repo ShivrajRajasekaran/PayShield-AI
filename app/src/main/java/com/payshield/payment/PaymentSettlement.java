@@ -3,6 +3,7 @@ package com.payshield.payment;
 import com.payshield.common.error.CauseChain;
 import com.payshield.payment.provider.ProviderPaymentSnapshot;
 import com.payshield.wallet.WalletCreditService;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,9 +19,11 @@ import org.springframework.util.Assert;
 @Service
 public class PaymentSettlement {
     private static final Logger log = LoggerFactory.getLogger(PaymentSettlement.class);
-    private final PaymentStateService state; private final WalletCreditService credit;
+    private final PaymentStateService state; private final WalletCreditService credit; private final MeterRegistry meters;
 
-    PaymentSettlement(PaymentStateService state, WalletCreditService credit) { this.state = state; this.credit = credit; }
+    PaymentSettlement(PaymentStateService state, WalletCreditService credit, MeterRegistry meters) {
+        this.state = state; this.credit = credit; this.meters = meters;
+    }
 
     public PaymentStateService.ApplyResult settle(UUID attemptId, ProviderPaymentSnapshot snapshot, String source) {
         requireNoTransaction();
@@ -33,8 +36,10 @@ public class PaymentSettlement {
     public void creditSafely(UUID attemptId) {
         requireNoTransaction();
         try {
-            credit.creditVerifiedAttempt(attemptId);
+            var outcome = credit.creditVerifiedAttempt(attemptId);           // counted after its transaction committed
+            meters.counter("payshield.wallet.credits", "outcome", outcome.name()).increment();
         } catch (RuntimeException e) {
+            meters.counter("payshield.wallet.credits", "outcome", "FAILED").increment();
             log.warn("wallet credit failed attempt={} cause={}", attemptId, CauseChain.of(e));
             state.markCreditFailed(attemptId, e.getClass().getSimpleName());
         }

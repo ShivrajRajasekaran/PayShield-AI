@@ -23,6 +23,7 @@ public enum ErrorCode {
     RISK_ASSESSMENT_EXPIRED(HttpStatus.CONFLICT, "Risk assessment expired"),
     ACKNOWLEDGEMENT_REQUIRED(HttpStatus.CONFLICT, "Acknowledgement required"),
     HARD_OUTAGE(HttpStatus.CONFLICT, "Payments temporarily unavailable"),
+    CASE_RESOLVED(HttpStatus.CONFLICT, "Case already resolved"),
     RECHECK_TOO_SOON(HttpStatus.TOO_MANY_REQUESTS, "Recheck too soon"),
     STATUS_CHECK_TOO_SOON(HttpStatus.TOO_MANY_REQUESTS, "Status check too soon"),
     INTERNAL(HttpStatus.INTERNAL_SERVER_ERROR, "Internal error");

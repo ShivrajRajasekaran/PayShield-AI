@@ -22,9 +22,55 @@
       <div th:if="${topup.attempt != null}"><dt>Reference</dt>
         <dd th:if="${topup.attempt.providerReference != null}"><span th:replace="~{fragments/components :: ref(${topup.attempt.providerReference})}"></span></dd>
         <dd th:if="${topup.attempt.providerReference == null}" class="text-secondary">Not assigned yet</dd></div>
+      <!--/* Screen 3: each dimension on its own line, from verified facts only (§10). */-->
+      <th:block th:if="${topup.attempt != null}">
+        <div><dt>Provider status</dt><dd data-testid="provider-label" th:text="${providerLabel}">Pending verification</dd></div>
+        <div><dt>Wallet credit</dt><dd data-testid="wallet-label" th:text="${walletLabel}">Not added yet</dd></div>
+        <div><dt>Support reference</dt><dd data-testid="support-ref"><span th:replace="~{fragments/components :: ref(${supportRef})}"></span></dd></div>
+      </th:block>
     </dl>
   </section>
 
+  <div th:if="${topup.view.name() == 'UNDER_REVIEW'}" class="ps-banner ps-banner--warning" data-testid="support-note">
+    <i class="bi bi-life-preserver" aria-hidden="true"></i>
+    <p>Our team will update this page when the review is done; you don’t need to do anything.</p></div>
+  <section class="ps-card" th:if="${controls.checkable}" aria-label="Payment status check">
+    <button type="button" class="btn btn-outline-secondary w-100" id="check-status" data-testid="check-status" aria-describedby="check-hint">
+      <span class="spinner-border spinner-border-sm" aria-hidden="true" hidden></span><span data-label>Check status</span></button>
+    <p id="check-hint" class="ps-hint" data-testid="check-hint"></p>
+  </section>
+
+  <!--/* Screen 3: safe next steps while money may be in flight (TopupGuidance). The "don't pay again" step carries the
+         hold-banner id exactly where TopupControls.hold is true. */-->
+  <section class="ps-card ps-guidance" th:if="${!guidance.isEmpty()}" data-testid="guidance" aria-labelledby="guidance-title">
+    <h2 id="guidance-title" class="ps-card-title">What to do now</h2>
+    <ol class="ps-steps">
+      <li th:each="s : ${guidance}" class="ps-step" th:classappend="${s.hold()} ? 'ps-step--hold'"
+          th:attr="data-testid=${s.hold()} ? 'hold-banner' : null">
+        <span class="ps-step-icon" aria-hidden="true"><i class="bi" th:classappend="${s.icon()}"></i></span>
+        <div><p class="ps-step-title" th:text="${s.title()}">Don’t pay again for this top-up</p>
+          <p class="ps-step-text" th:text="${s.text()}">A second payment could charge you twice.</p></div>
+      </li>
+    </ol>
+  </section>
+
+  <section class="ps-card" th:if="${!timeline.isEmpty()}" data-testid="timeline" aria-labelledby="timeline-title">
+    <h2 id="timeline-title" class="ps-card-title">Activity</h2>
+    <ol class="ps-tl">
+      <li th:each="e : ${timeline}" class="ps-tl-item" th:classappend="'ps-tl-item--' + ${e.tone()}">
+        <span class="ps-tl-dot" aria-hidden="true"><i class="bi" th:classappend="${e.icon()}"></i></span>
+        <span class="ps-tl-text" th:text="${e.text()}">Payment started</span>
+        <time class="ps-tl-time" th:datetime="${e.at()}" th:text="${@fmt.stamp(e.at())}">27 Nov, 14:05:10 IST</time>
+      </li>
+    </ol>
+    <p class="ps-tl-foot">Only verified provider events change this payment’s status.</p>
+  </section>
+
+  <!--/* A cleanly failed attempt frees the top-up: the retry is framed as a NEW attempt, after the story of the last one. */-->
+  <div class="ps-retry" th:if="${topup.canPay and topup.attempt != null}" data-testid="retry-intro">
+    <h2 class="ps-card-title mb-1">Try again</h2>
+    <p class="mb-0">This starts a new payment for the same top-up. We check payment health first.</p>
+  </div>
   <!--/* Screen 2 (spec §16): pre-payment health. risk.js fills it from POST /api/v1/topups/{id}/risk; the server's gate
          (D3) enforces the same rules, so nothing here can be skipped by editing the page. */-->
   <section class="ps-card ps-risk" th:if="${topup.canPay}" id="risk-card" data-testid="risk-card" data-level="PENDING" aria-busy="true"
@@ -77,27 +123,17 @@
           <span class="spinner-border spinner-border-sm" aria-hidden="true" hidden></span><span data-label>Recheck</span></button>
       </div>
       <p class="ps-countdown" id="risk-countdown" data-testid="risk-countdown"></p>
-      <p class="ps-risk-foot">Assessed by <span id="risk-model" class="ps-ref" data-testid="risk-model"></span> · UPI (simulation) · not a guarantee</p>
+      <p class="ps-risk-foot"><span id="risk-basis">Assessed by</span> <span id="risk-model" class="ps-ref" data-testid="risk-model"></span> · UPI (simulation) · not a guarantee</p>
     </div>
   </section>
 
   <template id="signal-row"><li><span class="ps-signal-name"></span><span class="ps-pill"><i class="bi" aria-hidden="true"></i><span class="ps-signal-value"></span></span></li></template>
   <template id="reason-badge"><li class="ps-reason"><i class="bi bi-info-circle" aria-hidden="true"></i><span></span></li></template>
-  <section class="ps-card ps-stack" th:if="${controls.hold or controls.checkable or topup.view.name() == 'UNDER_REVIEW'}">
-    <div th:if="${controls.hold}" class="ps-banner ps-banner--pending" data-testid="hold-banner"><i class="bi bi-shield-exclamation" aria-hidden="true"></i>
-      <p>Do not pay again for this top-up until it is resolved.</p></div>
-    <div th:if="${topup.view.name() == 'UNDER_REVIEW'}" class="ps-banner ps-banner--warning" data-testid="support-note">
-      <i class="bi bi-life-preserver" aria-hidden="true"></i>
-      <p>Our team will update this page when the review is done; you don’t need to do anything. PayShield will never ask for your UPI PIN or OTP.</p></div>
-    <div th:if="${controls.checkable}">
-      <button type="button" class="btn btn-outline-secondary w-100" id="check-status" data-testid="check-status" aria-describedby="check-hint">
-        <span class="spinner-border spinner-border-sm" aria-hidden="true" hidden></span><span data-label>Check status</span></button>
-      <p id="check-hint" class="ps-hint" data-testid="check-hint"></p>
-    </div>
-  </section>
 
   <a th:if="${topup.view.name() == 'EXPIRED'}" th:href="@{/wallet}" class="btn btn-primary btn-lg w-100" data-testid="new-topup">Start a new top-up</a>
   <a th:if="${topup.view.name() == 'COMPLETED'}" th:href="@{/wallet}" class="btn btn-primary btn-lg w-100" data-testid="back-to-wallet">Back to wallet</a>
+  <a th:if="${#lists.contains({'REVERSED', 'REFUNDED', 'UNDER_REVIEW', 'REFUND_PENDING'}, topup.view.name())}" th:href="@{/wallet}"
+     class="btn btn-outline-secondary btn-lg w-100" data-testid="back-to-wallet">Back to wallet</a>
 
   <div id="page-error" class="ps-banner ps-banner--danger" role="alert" hidden><i class="bi bi-exclamation-octagon" aria-hidden="true"></i><p></p></div>
   <script type="module" th:src="@{/js/topup.js}"></script>

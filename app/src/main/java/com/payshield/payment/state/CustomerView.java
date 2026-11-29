@@ -28,17 +28,16 @@ public enum CustomerView {
     public String getTone() { return tone; }
     public String getIcon() { return icon; }
 
-    /** Verified recovery outcomes win; an escalation hides everything except a verified, credited payment. */
+    /** Verified recovery outcomes win; an escalation hides everything else. */
     public static CustomerView derive(ProviderStatus p, WalletStatus w, RecoveryStatus r) {
         return switch (r) {
             case REFUNDED -> REFUNDED;
             case REVERSED -> REVERSED;
             case REFUND_PENDING -> REFUND_PENDING;
-            // Deliberate: the common escalation is an aged UNKNOWN that was later verified and credited, so a verified
-            // credit shows COMPLETED. Known limitation: these three facts cannot express a contradicted success (provider
-            // FAILED after credit, reversal exceeding balance); Week-3 reconciliation must carry an escalation reason so
-            // disputed cases render UNDER_REVIEW.
-            case ESCALATED -> p == ProviderStatus.SUCCEEDED && w == WalletStatus.CREDITED ? COMPLETED : UNDER_REVIEW;
+            // Every escalation is contradicted provider evidence and blocks automatic credit, so an escalated credited
+            // attempt was disputed AFTER its credit (e.g. a FAILED or REVERSED webhook): never "Completed" while reviewed.
+            // A future benign escalation (an aged case later verified, Task 3.5) must carry a reason to render otherwise.
+            case ESCALATED -> UNDER_REVIEW;
             case NONE, RECONCILIATION_PENDING -> switch (p) {
                 case NOT_STARTED, INITIATED, UNKNOWN -> VERIFYING;
                 case PENDING -> PENDING;

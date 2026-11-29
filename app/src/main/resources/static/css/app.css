@@ -231,6 +231,7 @@ h1 .ps-eyebrow { font-weight: 500; }
 .ps-list-end { display: inline-flex; align-items: center; gap: var(--ps-space-2); color: var(--ps-ink-muted); }
 .ps-list-item:hover .ps-amount { color: var(--ps-primary); }
 /* Keyboard focus on a history row: the global 2px outline, kept inside the card's padding. */
+.ps-list-note { margin: var(--ps-space-3) 0 0; font-size: var(--ps-text-xs); color: var(--ps-ink-muted); }
 .ps-list-item:focus-visible { outline-offset: -2px; border-radius: var(--ps-radius-input); }
 .ps-error { align-items: flex-start; }
 
@@ -245,5 +246,41 @@ h1 .ps-eyebrow { font-weight: 500; }
 .ps-chips { --ps-chip-min: 64px; display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--ps-chip-min), 1fr)); gap: var(--ps-space-2); margin: var(--ps-space-3) 0; }
 .ps-chips .btn { min-height: var(--ps-touch); padding-inline: var(--ps-space-2); border-radius: var(--ps-radius-pill); }
 /* Compact 36px controls are for fine pointers only; touch devices always get the 44px target. */
-@media (pointer: coarse) { .btn-sm { min-height: var(--ps-touch); } }
+@media (pointer: coarse) { .btn-sm { min-height: var(--ps-touch); min-width: var(--ps-touch); } }
 [hidden] { display: none !important; }
+
+/* ---------- Screen 3: unresolved payment ---------- */
+/* "Try again" sits on the canvas between the activity and the new health check: a section break, not another card. */
+.ps-retry { padding: var(--ps-space-2) var(--ps-space-1) 0; }
+.ps-retry p { color: var(--ps-ink-secondary); font-size: var(--ps-text-sm); }
+/* Guidance steps: an icon tile + title + one line. The "don't pay again" step is the one that must not be missed: warning
+   tint (ink on warning-bg 15.8:1, icon warning on warning-bg 4.7:1) plus a left rule, so it is not colour alone. */
+.ps-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ps-space-3); }
+.ps-step { display: grid; grid-template-columns: 36px 1fr; gap: var(--ps-space-3); align-items: start; }
+.ps-step-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px;
+  border-radius: var(--ps-radius-input); background: var(--ps-primary-tint); color: var(--ps-primary); font-size: 1.1rem; }
+.ps-step-title { margin: 0; font-weight: 600; color: var(--ps-ink); line-height: 1.35; }
+.ps-step-text { margin: 2px 0 0; font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); }
+.ps-step--hold { padding: var(--ps-space-3); margin: 0 calc(-1 * var(--ps-space-3)); border-radius: var(--ps-radius-input);
+  background: var(--ps-warning-bg); border-left: 3px solid var(--ps-warning); }
+.ps-step--hold .ps-step-icon { background: var(--ps-surface); color: var(--ps-warning); }
+.ps-step--hold .ps-step-text { color: var(--ps-ink); }
+
+/* Activity rail: toned icon dots on a hairline. Tone = colour + icon + words; the latest event is the bottom one. */
+.ps-tl { --ps-dot: 28px; list-style: none; margin: 0; padding: 0; position: relative; }
+.ps-tl::before { content: ""; position: absolute; left: calc(var(--ps-dot) / 2 - 1px); top: 6px; bottom: 6px; width: 2px; background: var(--ps-divider); }
+.ps-tl-item { position: relative; display: grid; grid-template-columns: var(--ps-dot) 1fr; column-gap: var(--ps-space-3);
+  padding-bottom: var(--ps-space-4); --tone: var(--ps-ink-secondary); --tone-bg: var(--ps-canvas); }
+.ps-tl-item:last-child { padding-bottom: 0; }
+.ps-tl-item--success { --tone: var(--ps-success); --tone-bg: var(--ps-success-bg); }
+.ps-tl-item--danger  { --tone: var(--ps-danger);  --tone-bg: var(--ps-danger-bg); }
+.ps-tl-item--pending { --tone: var(--ps-pending); --tone-bg: var(--ps-pending-bg); }
+.ps-tl-item--warning { --tone: var(--ps-warning); --tone-bg: var(--ps-warning-bg); }
+.ps-tl-dot { grid-row: span 2; position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center;
+  width: var(--ps-dot); height: var(--ps-dot); border-radius: 50%; background: var(--tone-bg); color: var(--tone);
+  border: 1px solid currentColor; font-size: 13px; }
+.ps-tl-text { font-size: var(--ps-text-sm); font-weight: 500; color: var(--ps-ink); padding-top: 3px; }
+.ps-tl-time { font-size: var(--ps-text-xs); color: var(--ps-ink-muted); font-variant-numeric: tabular-nums; }
+.ps-tl-item:last-child .ps-tl-text { font-weight: 600; }
+.ps-tl-foot { margin: var(--ps-space-4) 0 0; padding-top: var(--ps-space-3); border-top: 1px solid var(--ps-divider);
+  font-size: var(--ps-text-xs); color: var(--ps-ink-muted); }

@@ -74,6 +74,22 @@ class RiskApiIT extends IntegrationTestBase {
             .andExpect(jsonPath("$.code").value("RECHECK_TOO_SOON")).andExpect(header().exists("Retry-After"));
     }
 
+    /**
+     * §17 "Degraded conditions before payment → risk warning; customer can recheck according to policy": a warning that
+     * blocks a plain Pay, a recheck refused inside the cooldown, then an allowed recheck that reflects recovered conditions.
+     */
+    @Test void aWarningCanBeRecheckedAfterTheCooldownAndReflectsRecoveredConditions() throws Exception {
+        assess(customer, intent, CLIENT).andExpect(status().isCreated())                     // no telemetry yet: degraded/unknown
+            .andExpect(jsonPath("$.level").value("UNKNOWN")).andExpect(jsonPath("$.gate").value("ACKNOWLEDGE_TO_CONTINUE"));
+        healthyProbes();
+        assess(customer, intent, CLIENT).andExpect(status().isTooManyRequests()).andExpect(header().string("Retry-After", "5"));
+        clock.advance(java.time.Duration.ofSeconds(5));
+        healthyProbes();                                                                     // conditions recovered
+        assess(customer, intent, CLIENT).andExpect(status().isCreated())
+            .andExpect(jsonPath("$.level").value(oneOf("LOW", "MEDIUM"))).andExpect(jsonPath("$.gate").value(org.hamcrest.Matchers.oneOf("PAY", "PAY_WITH_CAUTION")));
+        assertThat(jdbc.sql("select count(*) from risk_assessments where intent_id = ?").param(intent).query(Integer.class).single()).isEqualTo(2);
+    }
+
     @Test void noTelemetryIsUnknownWithoutAScore() throws Exception {
         assess(customer, intent, CLIENT).andExpect(status().isCreated())
             .andExpect(jsonPath("$.level").value("UNKNOWN"))

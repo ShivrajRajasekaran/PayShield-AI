@@ -23,11 +23,13 @@ public class RiskService {
     private final TopupIntentRepository intents; private final HealthFeatureCollector collector; private final RiskPolicy policy;
     private final BudgetedRiskPredictor predictor; private final RiskAssessmentRepository repo; private final RiskProperties props;
     private final AuditLog audit; private final JsonMapper json; private final Clock clock; private final Cooldowns rechecks;
+    private final io.micrometer.core.instrument.MeterRegistry meters;
 
     RiskService(TopupIntentRepository intents, HealthFeatureCollector collector, RiskPolicy policy, BudgetedRiskPredictor predictor,
-                RiskAssessmentRepository repo, RiskProperties props, AuditLog audit, JsonMapper json, Clock clock) {
+                RiskAssessmentRepository repo, RiskProperties props, AuditLog audit, JsonMapper json, Clock clock,
+                io.micrometer.core.instrument.MeterRegistry meters) {
         this.intents = intents; this.collector = collector; this.policy = policy; this.predictor = predictor; this.repo = repo;
-        this.props = props; this.audit = audit; this.json = json; this.clock = clock;
+        this.props = props; this.audit = audit; this.json = json; this.clock = clock; this.meters = meters;
         this.rechecks = new Cooldowns(props.recheckCooldown(), ErrorCode.RECHECK_TOO_SOON);
     }
 
@@ -46,6 +48,8 @@ public class RiskService {
         repo.insert(a, json.writeValueAsString(collected.raw()));
         audit.record("topup_intent", intentId, Actor.customer(customerId), "RISK_ASSESSED",
                      Map.of("level", a.level().name(), "model", a.modelVersion(), "hardOutage", a.hardOutage()));
+        meters.counter("payshield.risk.assessments", "level", a.level().name(), "model", a.modelVersion(), "hardOutage", String.valueOf(a.hardOutage()))
+            .increment();
         return new Assessed(a, RiskSignals.of(collected));
     }
 

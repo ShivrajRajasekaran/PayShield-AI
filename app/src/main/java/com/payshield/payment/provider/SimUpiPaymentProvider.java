@@ -17,6 +17,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
@@ -56,11 +58,12 @@ public class SimUpiPaymentProvider implements PaymentProvider {
     @FunctionalInterface
     private interface ResponseMapper<T> { Verdict<T> map(int http, ConvertibleClientHttpResponse res) throws IOException; }
 
-    private final RestClient client;
+    private final RestClient client; private final MeterRegistry meters;
     /** nanoTime from which the next 401/403 may be logged at ERROR; repeats within a minute go to WARN. */
     private final AtomicLong nextAuthErrorAt = new AtomicLong(System.nanoTime());
 
-    SimUpiPaymentProvider(RestClient.Builder builder, SimUpiProperties props) {
+    SimUpiPaymentProvider(RestClient.Builder builder, SimUpiProperties props, MeterRegistry meters) {
+        this.meters = meters;
         // One virtual-thread executor for the client's async plumbing and for streaming request bodies; without it the
         // factory falls back to a SimpleAsyncTaskExecutor (a new platform thread per POST).
         var executor = Executors.newVirtualThreadPerTaskExecutor();
@@ -112,8 +115,10 @@ public class SimUpiPaymentProvider implements PaymentProvider {
     private <T> T call(String op, RestClient.RequestHeadersSpec<?> spec, ResponseMapper<T> mapper, Function<String, T> failure) {
         Assert.state(!TransactionSynchronizationManager.isActualTransactionActive(), "provider calls must not run inside a transaction");
         var status = new AtomicInteger();   // HTTP status once headers arrived, for failure logs
+        var sample = Timer.start(meters);
+        T result;
         try {
-            return spec.exchange((req, res) -> {
+            result = spec.exchange((req, res) -> {
                 int http = res.getStatusCode().value();
                 status.set(http);
                 var verdict = mapper.map(http, res);
@@ -121,10 +126,12 @@ public class SimUpiPaymentProvider implements PaymentProvider {
                 return verdict.result();
             });
         } catch (RuntimeException e) {
-            T result = failure.apply(classify(e).name());
+            result = failure.apply(classify(e).name());
             logOutcome(op, result, status.get(), "cause=" + CauseChain.of(e));
-            return result;
         }
+        // outcome = the result TYPE (Accepted, Rejected, Indeterminate, Found, NotFound, Unavailable): bounded cardinality
+        sample.stop(meters.timer("payshield.provider.calls", "provider", name(), "op", op, "outcome", result.getClass().getSimpleName()));
+        return result;
     }
 
     private ProbeResult probe(String path) {
@@ -189,7 +196,8 @@ public class SimUpiPaymentProvider implements PaymentProvider {
         return Optional.empty();
     }
 
-    static ProviderStatus mapStatus(String s) {
+    /** Shared with the webhook inbox: one mapping of the provider's documented statuses. */
+    public static ProviderStatus mapStatus(String s) {
         return switch (s) {
             case "PENDING" -> ProviderStatus.PENDING;
             case "SUCCEEDED" -> ProviderStatus.SUCCEEDED;

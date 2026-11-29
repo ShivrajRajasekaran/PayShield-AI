@@ -33,6 +33,8 @@ public final class TopupViews {
      * latest); Week-3 reconciliation must block paying if ANY attempt on the intent is
      * ESCALATED/REFUND_PENDING.
      */
+    static final String EXPIRED_AFTER_FAILURE = "This top-up expired after a failed payment. Start a new one to add money.";
+
     public static TopupView of(TopupIntent i, PaymentAttempt latest, Instant now) {
         boolean freed = latest == null
             || (latest.getProviderStatus() == ProviderStatus.FAILED && latest.getRecoveryStatus() == RecoveryStatus.NONE);
@@ -42,8 +44,10 @@ public final class TopupViews {
             : i.getStatus() == IntentStatus.OPEN ? CustomerView.AWAITING_PAYMENT
             : now.isBefore(i.getExpiresAt()) ? CustomerView.UNDER_REVIEW : CustomerView.EXPIRED;
         boolean canPay = freed && i.isPayable(now);
+        // EXPIRED's own copy says "before payment": untrue once a (failed) attempt exists
+        String message = view == CustomerView.EXPIRED && latest != null ? EXPIRED_AFTER_FAILURE : view.message;
         return new TopupView(i.getId(), i.getAmountPaise(), Money.toRupees(i.getAmountPaise()), Money.formatInr(i.getAmountPaise()),
-                             i.getCurrency(), i.getStatus().name(), i.getCreatedAt(), i.getExpiresAt(), view, view.message, canPay,
+                             i.getCurrency(), i.getStatus().name(), i.getCreatedAt(), i.getExpiresAt(), view, message, canPay,
                              latest == null ? null : AttemptView.of(latest));
     }
 }

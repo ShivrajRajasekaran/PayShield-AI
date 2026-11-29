@@ -41,7 +41,7 @@ class SimUpiPaymentProviderIT extends IntegrationTestBase {
 
     /** A separate adapter on the same WireMock (own auth-log rate limiter, optionally a short read timeout). */
     SimUpiPaymentProvider fresh(Duration readTimeout) {
-        return new SimUpiPaymentProvider(builder.clone(), new SimUpiProperties(URI.create(PROVIDER.baseUrl()), KEY, null, readTimeout));
+        return new SimUpiPaymentProvider(builder.clone(), new SimUpiProperties(URI.create(PROVIDER.baseUrl()), KEY, null, readTimeout), new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
     }
 
     /** Raw JSON values; null means the field is absent. */
@@ -172,7 +172,7 @@ class SimUpiPaymentProviderIT extends IntegrationTestBase {
     @Test void connectionRefusedIsIndeterminateAndLookupUnavailable(CapturedOutput out) throws Exception {
         int closedPort;
         try (var s = new ServerSocket(0)) { closedPort = s.getLocalPort(); }
-        var down = new SimUpiPaymentProvider(builder, new SimUpiProperties(URI.create("http://127.0.0.1:" + closedPort), KEY, null, null));
+        var down = new SimUpiPaymentProvider(builder, new SimUpiProperties(URI.create("http://127.0.0.1:" + closedPort), KEY, null, null), new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
         assertThat(down.initiate(REQ, IDEM)).isEqualTo(new Indeterminate("IO"));
         assertThat(down.lookup(MR)).isEqualTo(new Unavailable("IO"));
         assertThat(down.probeHealth().ok()).isFalse();

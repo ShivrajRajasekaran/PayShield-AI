@@ -5,7 +5,7 @@ import { api, ApiError } from './api.js';
 import { announce, busy } from './ui.js';
 
 const STATES = {
-  LOW:     { level: 'LOW',     tone: 'success', icon: 'bi-shield-check',        pill: 'Low risk',       headline: 'Conditions look favourable',          sub: 'This is not a guarantee of success.' },
+  LOW:     { level: 'LOW',     tone: 'success', icon: 'bi-shield-check',        pill: 'Low risk',       headline: 'Conditions look favourable',          sub: 'You can pay now.' },
   MEDIUM:  { level: 'MEDIUM',  tone: 'warning', icon: 'bi-exclamation-triangle', pill: 'Medium risk',    headline: 'Some signals are degraded',           sub: 'You can pay; confirmation may take a little longer.' },
   HIGH:    { level: 'HIGH',    tone: 'danger',  icon: 'bi-exclamation-octagon',  pill: 'High risk',      headline: 'Payment confirmation may be delayed', sub: 'We recommend rechecking in a minute.' },
   UNKNOWN: { level: 'UNKNOWN', tone: 'unknown', icon: 'bi-question-circle',      pill: 'Health unknown', headline: 'Health unknown',                      sub: "We can't assess conditions right now. Treat this like a high-risk payment." },
@@ -101,6 +101,8 @@ export function createRiskCard({ intentId }) {
       return row;
     }));
     el.reasonsBlock.hidden = r.reasons.length === 0;
+    // Under a LOW verdict the model's top factors are minor; titled "Why" they would read as a contradiction of the verdict.
+    $('risk-reasons-title').textContent = s.level === 'LOW' ? 'Minor signals, not enough to raise the risk' : 'Why';
     el.reasons.replaceChildren(...r.reasons.map((reason) => {
       const badge = $('reason-badge').content.cloneNode(true);
       badge.querySelector('span').textContent = reason.label;
@@ -129,8 +131,10 @@ export function createRiskCard({ intentId }) {
     el.recheck.classList.toggle('btn-outline-secondary', !recheckFirst);
     el.recheck.parentElement.prepend(recheckFirst ? el.recheck : el.pay);
     // 'none' = not scored: either a hard-outage rule decided, or fresh health data was missing (the model is never guessed at)
-    el.model.textContent = r.modelVersion !== 'none' ? r.modelVersion : r.gate === 'BLOCKED' ? 'outage rules (not scored)' : 'not scored (no fresh health data)';
-    el.model.classList.toggle('ps-ref', r.modelVersion !== 'none');   // monospace only for real version ids
+    const modelled = r.modelVersion !== 'none';
+    $('risk-basis').textContent = modelled ? 'Assessed by' : '';
+    el.model.textContent = modelled ? r.modelVersion : r.gate === 'BLOCKED' ? 'Outage rules, not a model score' : 'Not scored: no fresh health data';
+    el.model.classList.toggle('ps-ref', modelled);   // monospace only for real version ids
 
     el.loading.hidden = true;
     el.result.hidden = false;
@@ -154,6 +158,9 @@ export function createRiskCard({ intentId }) {
     el.banner.hidden = true;
     el.ackRow.hidden = true;
     el.countdown.textContent = '';
+    $('risk-basis').textContent = '';
+    el.model.textContent = 'Not scored yet';
+    el.model.classList.remove('ps-ref');
     el.recheck.classList.replace('btn-outline-secondary', 'btn-primary');
     el.loading.hidden = true;
     el.result.hidden = false;

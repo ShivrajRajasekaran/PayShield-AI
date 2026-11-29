@@ -122,7 +122,9 @@ class CustomerPagesIT extends IntegrationTestBase {
            .andExpect(content().string(containsString("data-poll=\"FAST\"")))
            .andExpect(content().string(containsString("data-testid=\"check-status\"")))
            .andExpect(content().string(not(containsString("data-reference"))))
-           .andExpect(content().string(not(containsString("data-copy"))));
+           // no copy button for a provider reference that does not exist (the support reference has its own)
+           .andExpect(content().string(not(containsString("data-copy=\"null\""))))
+           .andExpect(content().string(not(containsString("data-copy=\"SIM-"))));
     }
 
     @Test void pendingAndPaidCreditPendingOfferStatusCheckWithTheHoldBanner() throws Exception {
@@ -134,7 +136,7 @@ class CustomerPagesIT extends IntegrationTestBase {
         for (UUID i : new UUID[] {pending, crediting})
             topupPage(c, i)
                .andExpect(content().string(containsString("data-testid=\"check-status\"")))
-               .andExpect(content().string(containsString("Do not pay again for this top-up until it is resolved.")))
+               .andExpect(content().string(containsString("Don’t pay again for this top-up")))
                .andExpect(content().string(not(containsString("data-testid=\"pay-button\""))))
                .andExpect(content().string(containsString("data-poll=\"FAST\"")));
         topupPage(c, pending).andExpect(content().string(containsString("data-view=\"PENDING\"")));
@@ -153,7 +155,8 @@ class CustomerPagesIT extends IntegrationTestBase {
            .andExpect(content().string(not(containsString("data-testid=\"hold-banner\""))))
            .andExpect(content().string(containsString("data-poll=\"SLOW\"")))
            .andExpect(content().string(containsString("data-testid=\"support-note\"")))
-           .andExpect(content().string(containsString("never ask for your UPI PIN or OTP")));
+           .andExpect(content().string(containsString("Never share your UPI PIN or OTP")))          // once, in the guidance
+           .andExpect(content().string(not(containsString("never ask for your UPI PIN or OTP"))));
     }
 
     @Test void resolvedTopupsHideStatusCheckAndBanner() throws Exception {
@@ -245,6 +248,41 @@ class CustomerPagesIT extends IntegrationTestBase {
     private static ResultMatcher cspClean() {
         return result -> assertThat(result.getResponse().getContentAsString())
             .doesNotContain("style=\"").doesNotContainPattern("<script(?![^>]*\\ssrc=)");
+    }
+
+    /** Screen 3: verified facts, a customer-safe timeline, support reference and no-double-pay guidance. */
+    @Test void anUnresolvedPaymentShowsFactsTimelineSupportReferenceAndSafeGuidance() throws Exception {
+        UUID c = fx.customer("CUSTOMER"); UUID w = fx.wallet(c, 0);
+        UUID i = fx.intent(c, w, 50_000, "PAYING"); UUID a = fx.attempt(i, w, 50_000, "PENDING", "NOT_CREDITED");
+        audit("topup_intent", i, "INTENT_CREATED", "2026-11-27T08:35:00Z");
+        audit("payment_attempt", a, "ATTEMPT_CREATED", "2026-11-27T08:35:10Z");
+        audit("payment_attempt", a, "PROVIDER_DATA_MISMATCH", "2026-11-27T08:35:20Z");
+        audit("payment_attempt", a, "INITIATION_ACCEPTED", "2026-11-27T08:35:30Z");
+        String supportRef = i.toString().substring(0, 8).toUpperCase();
+
+        mvc.perform(get("/topups/{id}", i).with(user(TestUsers.customer(c))))
+           .andExpect(status().isOk())
+           .andExpect(content().string(stringContainsInOrder("Provider status", "Pending", "Wallet credit", "Not added yet", "Support reference", supportRef)))
+           .andExpect(content().string(containsString("data-testid=\"timeline\"")))
+           .andExpect(content().string(stringContainsInOrder("Top-up created", "14:05", "Payment started", "Escalated to our support team",
+                                                            "Payment request accepted by the provider", "14:05")))
+           .andExpect(content().string(not(containsString("PROVIDER_DATA_MISMATCH"))))
+           .andExpect(content().string(containsString("data-testid=\"guidance\"")))
+           .andExpect(content().string(containsString("data-testid=\"hold-banner\"")))       // PENDING: the message doesn't say it
+           .andExpect(content().string(containsString("UPI PIN or OTP")))
+           .andExpect(cspClean());
+    }
+
+    @Test void aReadyToPayTopupHasNoTimelineOrGuidanceYet() throws Exception {
+        UUID c = fx.customer("CUSTOMER"); UUID i = fx.intent(c, fx.wallet(c, 0), 50_000, "OPEN");
+        mvc.perform(get("/topups/{id}", i).with(user(TestUsers.customer(c))))
+           .andExpect(content().string(not(containsString("data-testid=\"timeline\""))))
+           .andExpect(content().string(not(containsString("data-testid=\"guidance\""))));
+    }
+
+    private void audit(String type, UUID id, String action, String at) {
+        jdbc.sql("insert into audit_events(entity_type,entity_id,actor,action,occurred_at) values (?,?,'system',?,?)")
+            .params(type, id, action, Timestamp.from(Instant.parse(at))).update();
     }
 
     private void createdAt(UUID intent, Instant at) {
