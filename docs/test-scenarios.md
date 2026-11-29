@@ -28,6 +28,29 @@ Every row of spec §17 maps to automated tests that run in `./mvnw.cmd verify`.
 | Worker restarts during reconciliation | Durable case is recovered after lease expiry | IT `ReconciliationIT.aWorkerThatDiesAfterClaimingIsReplacedOnceItsLeaseExpires` and `aWorkerThatDiesAfterCreditingButBeforeCompletingNeverCausesASecondCredit`. A new job instance stands in for a restarted process: it hands off while the dead lease runs, takes over after expiry, and the dead worker's late result is refused. · IT `anExpiredLeaseIsReclaimedAndTheStaleOwnerCannotComplete`, `concurrentWorkersClaimDisjointBatches`, `noRowLockIsHeldDuringTheProviderCall` |
 | *(§17 note)* Timeout **after** provider acceptance | Not just before acceptance | E2E `timeoutAfterProviderAcceptanceWithAClientDisconnectNeverPaysTwice` (₹x.05: the simulator holds the reply 5 s against the app's 3 s read timeout; its success webhook lands while the initiation is still in flight, and the late timeout must not regress it) · IT `PaymentFlowIT.timeoutAfterAcceptanceIsSettledByLookupWithOneCredit` |
 
+## Free-tier deployment brief — the 16 required scenarios
+
+Every scenario asserts the API response **and** the database state (ledger entries, balances, attempt and case rows).
+
+| # | Scenario | Tests |
+|---|---|---|
+| 1 | Successful payment | E2E `normalPaymentIsConfirmedBySignedWebhookAndCreditedOnce` · IT `PaymentFlowIT.normalTopUpCreditsExactlyOnce` |
+| 2 | Bank debited but merchant balance not updated | E2E `aWalletDbFailureAfterVerifiedSuccessIsRetriedSafely`, `aLostCallbackIsDiscoveredByPollingAndCredited` · IT `PaymentCreditFailureIT` |
+| 3 | Payment gateway timeout | E2E `timeoutAfterProviderAcceptanceWithAClientDisconnectNeverPaysTwice` · IT `PaymentFlowIT.timeoutAfterAcceptanceIsSettledByLookupWithOneCredit` |
+| 4 | Network interruption | IT `HealthyThenSuddenFaultIT` (initiation 503 → verified by lookup) · IT `SimUpiPaymentProviderIT.lookupMapsFoundNotFoundAndUnavailable` · E2E client disconnect (#3) |
+| 5 | Duplicate webhook | E2E `concurrentDuplicateCallbacksCreditOnce` · IT `WebhookIT.concurrentDuplicateDeliveriesAreStoredOnceAndCreditOnce` |
+| 6 | Multiple payment button clicks | E2E `concurrentPayClicksInitiateOncePerIntent` · IT `PaymentIdempotencyIT` |
+| 7 | Merchant server failure | IT **`DatabaseOutageIT`** (the merchant's database freezes mid-webhook: 503 + retry → exactly one credit) · IT `PaymentCreditFailureIT` |
+| 8 | Application restart during payment | IT `ReconciliationIT.aWorkerThatDiesAfterClaimingIsReplacedOnceItsLeaseExpires`, `aWorkerThatDiesAfterCreditingButBeforeCompletingNeverCausesASecondCredit` |
+| 9 | Delayed payment confirmation | E2E `aLostCallbackIsDiscoveredByPollingAndCredited` (confirmation only reaches the app 60 s later, by polling) · IT `ReconciliationIT.aLostCallbackIsRecoveredByPollingAndCreditedOnce` · the simulator's 90 s `PENDING_LONG` scenario is covered by benchmark D (10/10 correct), not by a `verify` test |
+| 10 | Reconciliation after application suspension | IT **`ReconciliationIT.afterAnHourAsleepTheFirstRunOfTheWokenProcessSettlesWhatWasInFlightExactlyOnce`** · IT `PaymentFlowIT.providerNotFoundAfterTimeoutReinitiatesWithSameKey` (provider forgot an unconfirmed payment) |
+| 11 | Verified refund | E2E `aVerifiedRefundLeavesNoUnbackedCredit` · IT `PaymentRecoveryEvidenceIT` |
+| 12 | Concurrent reconciliation requests | IT `ReconciliationIT.concurrentWorkersClaimDisjointBatches`, `anExpiredLeaseIsReclaimedAndTheStaleOwnerCannotComplete` · IT `PaymentSafetyIT.overlappingVerificationsResendOnce` |
+| 13 | Duplicate wallet credit prevention | IT `WalletCreditConcurrencyIT` · IT `MonotonicStateIT.theLedgerConstraintIsTheFinalBackstopAgainstADoubleCredit` |
+| 14 | ML risk prediction under degraded conditions | IT `RiskApiIT` (warning, UNKNOWN without telemetry, hard outage) · Unit `BudgetedRiskPredictorTest` (slow or crashing model → labelled rules fallback) |
+| 15 | Database connection interruption | IT **`DatabaseOutageIT`** · Unit `ApiExceptionHandlerTest.databaseUnavailableIs503WithRetryAfterAndIsAWarningNotAnError` |
+| 16 | Invalid and unauthorized API requests | IT `SecurityIT`, `SecurityHardeningIT`, `WebhookIT` (bad/stale signatures) · IT **`ApiRateLimitIT`**, **`GuestAccessIT`** (isolation between guests, CSRF) |
+
 ## Security hardening (pre-release audit)
 
 | Threat | Expected behaviour | Tests |

@@ -205,6 +205,9 @@ h1 { font-size: var(--ps-text-xl); } h2 { font-size: var(--ps-text-lg); } h3 { f
   border-radius: var(--ps-radius-card); background: var(--ps-primary-tint); color: var(--ps-primary); font-size: 1.5rem; }
 .ps-auth-note { display: flex; justify-content: center; gap: var(--ps-space-2); margin: 0;
   font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); text-align: left; }
+/* "or" between sign-in and the public demo */
+.ps-or { display: flex; align-items: center; gap: var(--ps-space-3); margin: 0; font-size: var(--ps-text-sm); color: var(--ps-ink-secondary); }
+.ps-or::before, .ps-or::after { content: ""; flex: 1; border-top: 1px solid var(--ps-divider); }
 
 /* ---------- Wallet & top-up pages ---------- */
 /* White on primary 7.90:1 (primary-hover 9.93:1); primary-tint text on primary 7.07:1 (primary-hover 8.88:1). No controls live on this

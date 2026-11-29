@@ -15,7 +15,7 @@ A Spring Boot modular monolith with a Java-native ML risk model (Tribuo), a faul
 ---
 
 ## Contents
-[Quick start](#quick-start) · [Demo walkthrough](#demo-walkthrough) · [Architecture](#architecture) · [Guarantees](#guarantees) · [API](#api) · [Benchmarks](#benchmarks) · [Security](#security) · [Development](#development) · [Configuration](#configuration) · [Documentation](#documentation)
+[Quick start](#quick-start) · [Free public deployment](#free-public-deployment) · [Demo walkthrough](#demo-walkthrough) · [Architecture](#architecture) · [Guarantees](#guarantees) · [API](#api) · [Benchmarks](#benchmarks) · [Security](#security) · [Development](#development) · [Configuration](#configuration) · [Documentation](#documentation)
 
 ## Quick start
 
@@ -33,6 +33,15 @@ docker compose up --build     # postgres + simulator + app; waits for health che
 | http://localhost:8090/sim/panel | Simulator chaos panel (paste `SIM_ADMIN_TOKEN`) |
 
 All ports bind to `127.0.0.1` only. `docker compose down` stops the stack; add `-v` to also delete the database.
+
+## Free public deployment
+
+PayShield runs on **Render Free** with a **Neon Free** PostgreSQL database for **₹0 a month**: one Docker web service on a public HTTPS URL, usable from any phone or laptop. Step-by-step instructions are in **[DEPLOYMENT.md](DEPLOYMENT.md)**, the Blueprint is [`render.yaml`](render.yaml), and measured performance under the free tier's 512 MB / 0.1 CPU is in **[PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md)**.
+
+- **One container, one free service.** The Dockerfile's default `render` target runs the app on `$PORT` and the simulated provider on loopback inside the same container. That keeps a busy month within Render's 750 free instance-hours, and the provider is never exposed.
+- **Public demo access.** *Try the demo* gives every visitor a private, throwaway wallet with one click. No sign-up and no personal data are needed, and creation is rate-limited.
+- **Built for a sleeping host.** Every in-flight payment is a database row, and reconciliation runs as soon as the app wakes. Database cold starts get a retryable `503`. There are no keep-alive pings.
+- **Free-tier limits.** After 15 idle minutes the first visitor waits about 2–3 minutes for a cold start. The single 0.1-CPU instance is sized for a demo, not for production traffic.
 
 ## Demo walkthrough
 
@@ -159,7 +168,7 @@ Full methodology and tables: [`docs/evaluation-results.md`](docs/evaluation-resu
 | `risk-lr-v1` (calibrated logistic regression) | **0.222** | **0.057** | 0.344 / 0.162 |
 | `rules-v1` (baseline) | 0.159 | 0.116 | 0.139 / 0.767 |
 
-The model's warnings are far more precise (407 vs 4,632 HIGH warnings on the same schedule) but catch fewer incidents. Neither policy prevents an incident; a warning only moves it from "completed late" to "deferred". Reconciliation is what makes late payments end correctly. Inference costs p50 3 µs and p99 20 µs, under a 250 ms budget with a rules fallback.
+At that band the model warns **2.2 %** of healthy payments, against **33.7 %** for the rules (false-positive rate), but its F1 is lower: 0.220 against 0.236. Its probabilities are well calibrated below 0.30, and overconfident in the small bin above 0.50. Confusion matrices, F1, FPR and the calibration table are in the evaluation report. The model's warnings are far more precise (407 vs 4,632 HIGH warnings on the same schedule) but catch fewer incidents. Neither policy prevents an incident; a warning only moves it from "completed late" to "deferred". Reconciliation is what makes late payments end correctly. Inference costs p50 3 µs and p99 20 µs, under a 250 ms budget with a rules fallback.
 
 ## Security
 
@@ -168,14 +177,17 @@ The model's warnings are far more precise (407 vs 4,632 HIGH warnings on the sam
 | Forged or replayed webhooks | HMAC-SHA256 over the **raw body** plus a signed timestamp (±300 s) and constant-time compare. A 64 KiB cap applies before reading. `(provider, event_id)` deduplication with a payload-hash check. Secret rotation via `_NEXT` |
 | Webhook spam filling storage | Refused deliveries keep only a hash and a reason, and are purged after 7 days in bounded batches |
 | Credential guessing | Per-account login throttle: 5 free failures, then a cooldown from 30 s doubling to 15 min. Unknown emails are throttled identically (no enumeration). Delegating password encoder (bcrypt) |
+| Abuse of the public demo | Per-client API budgets in production (120 requests and 30 writes per minute; `429` + `Retry-After`). Guest-account creation is limited per client and in total. Each guest wallet is isolated by owner like any customer's |
+| Database outages | A cold or unreachable database answers `503` + `Retry-After` (logged as a warning, never a stack trace to the client). A webhook that gets a `503` is re-delivered by the provider and applied exactly once |
+| Transport | Render terminates HTTPS. In production the session cookie is `Secure`, forwarded headers are trusted only from private-range proxies, and Neon is reached over verified TLS |
 | CSRF / clickjacking / XSS | Session CSRF tokens everywhere except the HMAC webhook route. `SameSite=Lax` HttpOnly cookie. Strict CSP with no inline script. `frame-ancestors 'none'`. All DOM writes via `textContent` |
 | Broken access control | Every customer query is scoped by owner (`404`, never `403`, for foreign ids). `/admin/**`, the admin API, actuator metrics and the API docs require `ADMIN` |
 | Data leaks | No secrets, emails, request bodies or row values in logs: exceptions are logged by class, Postgres error detail is disabled, a correlation ID is carried app → simulator → webhook. No stack traces in responses. `.env` is git-ignored and containers run as non-root |
 | Supply chain | Pinned versions, Maven wrapper with SHA-256-verified distribution, integrity-checked model artifact (refuses a tampered model) |
 
 Residual risks for a real deployment:
-- Set `PAYSHIELD_COOKIE_SECURE=true` behind TLS.
-- Add an edge rate limit in front of the per-node login throttle.
+- The `prod` profile already sets the `Secure` cookie. For any other HTTPS deployment, set `PAYSHIELD_COOKIE_SECURE=true`.
+- The login throttle and API budgets are per instance (in memory). A multi-instance deployment needs an edge rate limit.
 - Keep provider secrets in a secrets manager rather than `.env`.
 
 ## Development
@@ -195,7 +207,16 @@ The test suite covers every failure scenario in the spec (§17), including:
 - a wallet database failure mid-credit;
 - a worker restart after lease expiry;
 - reversals and refunds;
-- an end-to-end run against the real simulator jar.
+- an end-to-end run against the real simulator jar;
+- a database that freezes mid-webhook, and reconciliation after the app was asleep.
+
+Each of the 16 deployment-brief scenarios is mapped to its tests in [`docs/test-scenarios.md`](docs/test-scenarios.md). CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same `verify` and builds the Render image on every push.
+
+Load-test the real customer journey with Apache JMeter. The plan is [`load-test/payshield-load.jmx`](load-test/payshield-load.jmx), and JMeter is fetched from Maven Central:
+
+```powershell
+.\mvnw.cmd -f load-test\pom.xml verify -Dusers=10 -Dduration=120 -Dport=58080   # HTML report: load-test\target\jmeter\reports
+```
 
 Rebuild the model and reports with the training CLI:
 
@@ -218,15 +239,20 @@ Every secret comes from the environment; see [`.env.example`](.env.example). Sta
 | `PAYSHIELD_DEMO_CUSTOMER_PASSWORD`, `PAYSHIELD_DEMO_ADMIN_PASSWORD` | `demo` profile | Seeded demo users |
 | `PAYSHIELD_COOKIE_SECURE` | no (`false`) | `true` behind HTTPS |
 | `PAYSHIELD_RECONCILIATION_ENABLED` | no (`true`) | Background recovery loop |
-| `PAYSHIELD_API_DOCS_ENABLED` | no (`true`) | OpenAPI and Swagger UI (admin only) |
+| `PAYSHIELD_API_DOCS_ENABLED` | no (`true`; `false` under `prod`) | OpenAPI and Swagger UI (admin only) |
+| `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | `prod` profile | Neon JDBC URL (verified TLS) and credentials |
+| `PAYSHIELD_GUEST_ACCESS_ENABLED` | no (`true` under `prod`) | The public *Try the demo* button |
+| `PORT` | set by Render | The HTTP port (default 8080 locally) |
 
-Health: `/actuator/health/liveness` and `/actuator/health/readiness` are public. Metrics (`payshield.wallet.credits`, `payshield.webhook.received`, `payshield.reconciliation.*`) are under `/actuator/metrics` (admin).
+Health: `/actuator/health`, `/actuator/health/liveness` and `/actuator/health/readiness` are public and report status only. Metrics are under `/actuator/metrics` (admin only). They include `http.server.requests` with p50/p95/p99, `payshield.risk.inference`, `payshield.payment.settlement`, `payshield.reconciliation.*`, `payshield.wallet.credits`, `hikaricp.connections.*`, `container.memory.used`/`limit`, and the JVM memory, GC, thread and CPU meters.
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
 | [`PayShield-AI-Java-Project.md`](PayShield-AI-Java-Project.md) | Product and system specification (requirements, schema, state model, §17 scenarios, §18 evaluation) |
+| [`DEPLOYMENT.md`](DEPLOYMENT.md) | Free public deployment on Render + Neon, step by step, and how to verify it |
+| [`PERFORMANCE_REPORT.md`](PERFORMANCE_REPORT.md) | Startup, memory and load-test results under Render Free's 512 MB / 0.1 CPU, with before/after |
 | [`docs/decisions.md`](docs/decisions.md) | Locked decisions: versions, risk gating and thresholds, simulator auth and faults, design tokens |
 | [`docs/test-scenarios.md`](docs/test-scenarios.md) | Each §17 scenario mapped to the tests that prove it |
 | [`docs/evaluation-results.md`](docs/evaluation-results.md) | Model evaluation and §18 benchmarks |

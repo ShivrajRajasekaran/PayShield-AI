@@ -22,6 +22,33 @@ Scores are probabilities for the model and riskIndex/100 for the rules (an index
 
 Chance level for PR-AUC = prevalence = 0.0664.
 
+### Test split — confusion matrix, F1 and false-positive rate
+
+Positive = delayed payment. TP = warned and delayed; FP = warned but confirmed on time; FN = delayed without a warning; TN = quiet and on time. FPR = FP / (FP + TN): the share of healthy payments that were warned anyway.
+
+| Predictor | Cut-off | TP | FP | FN | TN | Precision | Recall | F1 | FPR |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| risk-lr-v1 | ≥ 10 | 418 | 1412 | 424 | 10421 | 0.228 | 0.496 | 0.313 | 0.119 |
+| risk-lr-v1 | ≥ 30 | 136 | 259 | 706 | 11574 | 0.344 | 0.162 | 0.220 | 0.022 |
+| risk-lr-v1 | ≥ 60 | 15 | 21 | 827 | 11812 | 0.417 | 0.018 | 0.034 | 0.002 |
+| rules-v1 | ≥ 10 | 667 | 4987 | 175 | 6846 | 0.118 | 0.792 | 0.205 | 0.421 |
+| rules-v1 | ≥ 30 | 646 | 3986 | 196 | 7847 | 0.139 | 0.767 | 0.236 | 0.337 |
+| rules-v1 | ≥ 60 | 316 | 1323 | 526 | 10510 | 0.193 | 0.375 | 0.255 | 0.112 |
+
+### Test split — probability calibration (risk-lr-v1)
+
+A calibrated model's mean predicted probability matches the observed delay rate in each bin.
+
+| Predicted probability | Payments | Mean predicted | Observed delay rate |
+|---|---:|---:|---:|
+| 0.00 – 0.02 | 22 | 0.018 | 0.000 |
+| 0.02 – 0.05 | 7441 | 0.036 | 0.027 |
+| 0.05 – 0.10 | 3382 | 0.066 | 0.066 |
+| 0.10 – 0.20 | 1088 | 0.140 | 0.183 |
+| 0.20 – 0.30 | 347 | 0.242 | 0.239 |
+| 0.30 – 0.50 | 299 | 0.383 | 0.348 |
+| 0.50 – 1.00 | 96 | 0.604 | 0.333 |
+
 ## Normal traffic (no incident active)
 
 n = 7715, prevalence 1.09 %.
@@ -80,7 +107,7 @@ Not enough rows with delays to report (n = 0).
 
 ## Inference latency (model only, single thread, after warm-up)
 
-10000 `predict` calls: p50 3 µs, p95 7 µs, p99 20 µs.
+10000 `predict` calls: p50 1 µs, p95 3 µs, p99 6 µs.
 <!-- evaluation:end -->
 
 <!-- benchmark:start -->

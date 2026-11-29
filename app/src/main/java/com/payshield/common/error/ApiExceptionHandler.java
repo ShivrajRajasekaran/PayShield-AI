@@ -36,6 +36,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<ProblemDetail> handle(Exception e) {
+        if (DatabaseUnavailable.causedBy(e)) {
+            // expected on a serverless database (cold start, dropped idle connection): retryable, and the provider re-delivers
+            // a webhook that got this 503. Class names only: driver messages can quote hosts and ports.
+            log.warn("database unavailable, answering 503 cause={}", CauseChain.of(e));
+            return ResponseEntity.status(ErrorCode.SERVICE_UNAVAILABLE.status).header(HttpHeaders.RETRY_AFTER, "5")
+                .body(Problems.of(ErrorCode.SERVICE_UNAVAILABLE, "The service is briefly unavailable. Please try again in a few seconds."));
+        }
         log.error("Unhandled exception type={}", e.getClass().getName(), e);
         return ResponseEntity.internalServerError().body(Problems.of(ErrorCode.INTERNAL, "Something went wrong. Please try again."));
     }

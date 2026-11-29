@@ -9,7 +9,32 @@ public final class Metrics {
      * @param brier     mean squared error of the probabilities; a constant prevalence guess scores prevalence × (1 − prevalence)
      */
     public record Report(int n, double prevalence, double threshold, double precision, double recall, double prAuc, double brier,
-                         long warned, long missedIncidents, long falseWarnings) {}
+                         long warned, long missedIncidents, long falseWarnings) {
+        /** Confusion matrix: warned AND delayed / warned, NOT delayed / missed / quiet and on time. */
+        public long truePositives() { return warned - falseWarnings; }
+        public long falsePositives() { return falseWarnings; }
+        public long falseNegatives() { return missedIncidents; }
+        public long trueNegatives() { return n - warned - missedIncidents; }
+        /** NaN when precision or recall is undefined (never a flattering 0 or 1). */
+        public double f1() { return Double.isNaN(precision) || Double.isNaN(recall) || precision + recall == 0 ? Double.NaN : 2 * precision * recall / (precision + recall); }
+        /** Share of on-time payments that were warned anyway: the cost of a warning policy to healthy customers. */
+        public double falsePositiveRate() { long negatives = falseWarnings + trueNegatives(); return negatives == 0 ? Double.NaN : falseWarnings / (double) negatives; }
+    }
+
+    /** One reliability-diagram bin: predictions in [lo, hi) and how often they were actually delayed. */
+    public record CalibrationBin(double lo, double hi, int count, double meanPredicted, double observedRate) {}
+
+    /** Reliability table over fixed probability bins (empty bins omitted): a calibrated model has meanPredicted ≈ observedRate. */
+    public static java.util.List<CalibrationBin> calibration(double[] p, boolean[] y, double[] edges) {
+        var bins = new java.util.ArrayList<CalibrationBin>();
+        for (int b = 0; b + 1 < edges.length; b++) {
+            double lo = edges[b], hi = edges[b + 1]; int count = 0, delayed = 0; double sum = 0;
+            for (int i = 0; i < p.length; i++)
+                if (p[i] >= lo && (p[i] < hi || (b + 2 == edges.length && p[i] <= hi))) { count++; sum += p[i]; if (y[i]) delayed++; }
+            if (count > 0) bins.add(new CalibrationBin(lo, hi, count, sum / count, delayed / (double) count));
+        }
+        return bins;
+    }
 
     private Metrics() {}
 

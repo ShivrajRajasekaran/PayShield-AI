@@ -11,6 +11,8 @@
     </header>
     <div th:if="${param.error}" id="signin-error" class="ps-banner ps-banner--danger" role="alert">
       <i class="bi bi-exclamation-octagon" aria-hidden="true"></i><p>Email or password is incorrect.</p></div>
+    <div th:if="${param.busy}" class="ps-banner ps-banner--warning" role="alert">
+      <i class="bi bi-hourglass-split" aria-hidden="true"></i><p>Too many demo accounts were started from here recently. Please try again later.</p></div>
     <div th:if="${param.locked}" class="ps-banner ps-banner--warning" role="alert">
       <i class="bi bi-hourglass-split" aria-hidden="true"></i><p>Too many sign-in attempts. Wait a few minutes, then try again.</p></div>
     <div th:if="${param.logout}" class="ps-banner ps-banner--pending" role="status">
@@ -32,9 +34,15 @@
       </div>
       <button class="btn btn-primary w-100" type="submit"><i class="bi bi-lock" aria-hidden="true"></i>Sign in</button>
     </form>
+    <!--/* Public demo: one click, no sign-up and no personal data; the guest wallet lasts for this browser session. */-->
+    <form th:if="${guestAccess}" th:action="@{/demo/guest}" method="post" class="ps-stack ps-guest" data-testid="guest-form">
+      <p class="ps-or" aria-hidden="true">or</p>
+      <button class="btn btn-outline-primary w-100" type="submit"><i class="bi bi-play-circle" aria-hidden="true"></i>Try the demo</button>
+      <p class="ps-hint mb-0">No sign-up. You get a private demo wallet for this browser session.</p>
+    </form>
   </section>
   <p class="ps-auth-note"><i class="bi bi-info-circle" aria-hidden="true"></i>
-    <span>Demo environment. No real money, bank, PIN or OTP data is used.</span></p>
+    <span>Demonstration only: payments are simulated. No real money moves, and PayShield never asks for a UPI PIN, OTP or bank password.</span></p>
 </main>
 </body>
 </html>

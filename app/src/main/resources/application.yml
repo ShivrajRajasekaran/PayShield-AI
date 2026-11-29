@@ -19,7 +19,7 @@ spring:
     include-stacktrace: never
     include-message: never
 server:
-  port: 8080
+  port: ${PORT:8080}                    # Render injects PORT (default 10000)
   servlet.session:
     timeout: 30m
     # Lax: the session survives top-level navigation but is never sent on cross-site POSTs (CSRF defence in depth).
@@ -42,6 +42,13 @@ management:
   endpoint.health:
     probes.enabled: true
     show-details: when-authorized
+  # p50/p95/p99 computed in-process (no histogram buckets to store): /actuator/metrics/<name>?tag=... (admin only)
+  metrics.distribution.percentiles:
+    http.server.requests: 0.5, 0.95, 0.99
+    payshield.risk.inference: 0.5, 0.95, 0.99
+    payshield.payment.settlement: 0.5, 0.95, 0.99
+    payshield.provider.calls: 0.5, 0.95, 0.99
+    payshield.reconciliation.run: 0.5, 0.95, 0.99
 logging:
   pattern.level: "%5p [cid=%X{correlationId:-}]"
 payshield:

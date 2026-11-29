@@ -1,5 +1,6 @@
 package com.payshield.risk;
 
+import com.payshield.riskmodel.PaymentFeatures;
 import com.payshield.riskmodel.RiskPredictor;
 import com.payshield.riskmodel.artifact.ModelArtifacts;
 import com.payshield.riskmodel.artifact.ModelLoadException;
@@ -33,6 +34,7 @@ class RiskModelConfig {
             for (String name : new String[]{ModelArtifacts.MODEL_FILE, ModelArtifacts.MANIFEST_FILE})
                 try (var in = resources.getResource(location + name).getInputStream()) { Files.copy(in, dir.resolve(name)); }
             var model = TribuoRiskPredictor.load(dir);
+            warmUp(model);
             log.info("risk model loaded version={}", model.version());
             return Optional.of(model);
         } catch (IOException | ModelLoadException e) {
@@ -42,6 +44,18 @@ class RiskModelConfig {
             deleteQuietly(dir);
         }
     }
+
+    /**
+     * Found on the 0.1 CPU deployment image: the FIRST prediction after a cold start paid for class initialisation and JIT
+     * and overran the 250 ms budget, so the first visitor after every wake-up got the rules fallback. A few hundred
+     * predictions at startup (well under a second there) compile the scoring path first. Never fatal.
+     */
+    static void warmUp(RiskPredictor model) {
+        var neutral = new PaymentFeatures(80, 0, 120, 0.0, 250.0, 0.0, 0.0, 2_000, 10_000, 12);
+        try { for (int i = 0; i < WARM_UP_PREDICTIONS; i++) model.predict(neutral); }
+        catch (RuntimeException e) { log.warn("risk model warm-up failed cause={}", e.getClass().getSimpleName()); }
+    }
+    static final int WARM_UP_PREDICTIONS = 300;
 
     private static void deleteQuietly(Path dir) {
         if (dir == null) return;

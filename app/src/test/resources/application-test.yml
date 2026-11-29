@@ -1,5 +1,6 @@
 payshield:
   scheduling.enabled: false
+  guest-access: { enabled: true, per-client-per-hour: 3, total-per-hour: 1000 }
   provider.simupi:
     api-key: test-sim-api-key-000000000000000000
   webhook:

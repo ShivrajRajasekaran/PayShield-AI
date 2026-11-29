@@ -10,7 +10,11 @@
 **/target
 ml-training/out
 docs
-scripts
+load-test
+.github
+render.yaml
+scripts/*
+!scripts/render-entrypoint.sh
 *.md
 *.log
 **/.playwright-cli

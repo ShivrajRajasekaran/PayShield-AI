@@ -26,7 +26,9 @@ public enum ErrorCode {
     CASE_RESOLVED(HttpStatus.CONFLICT, "Case already resolved"),
     RECHECK_TOO_SOON(HttpStatus.TOO_MANY_REQUESTS, "Recheck too soon"),
     STATUS_CHECK_TOO_SOON(HttpStatus.TOO_MANY_REQUESTS, "Status check too soon"),
-    INTERNAL(HttpStatus.INTERNAL_SERVER_ERROR, "Internal error");
+    RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS, "Too many requests"),
+    INTERNAL(HttpStatus.INTERNAL_SERVER_ERROR, "Internal error"),
+    SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Service temporarily unavailable");
 
     public final HttpStatus status;
     public final String title;

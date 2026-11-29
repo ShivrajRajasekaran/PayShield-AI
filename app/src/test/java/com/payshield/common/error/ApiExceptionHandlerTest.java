@@ -32,6 +32,24 @@ class ApiExceptionHandlerTest {
         @GetMapping("/probe/slow") void slow() { throw new PayShieldException(ErrorCode.RECHECK_TOO_SOON, "Try again shortly.", Duration.ofMillis(1500)); }
         @GetMapping("/probe/unwritable") Body unwritable() { throw new HttpMessageNotWritableException("cannot write"); }
         @GetMapping("/probe/boom") void boom() { throw new IllegalStateException("org.secret.Thing failed for user@example.com"); }
+        @GetMapping("/probe/db-down") void dbDown() {
+            throw new org.springframework.jdbc.CannotGetJdbcConnectionException("Failed to obtain JDBC Connection",
+                new java.sql.SQLTransientConnectionException("HikariPool-1 - Connection is not available, request timed out after 30000ms"));
+        }
+        /** A pooled connection that died while idle (e.g. Neon scaled to zero): SQLState class 08, wrapped by JPA. */
+        @GetMapping("/probe/io-down") void ioDown() {
+            throw new org.springframework.orm.jpa.JpaSystemException(new RuntimeException(
+                new java.sql.SQLException("An I/O error occurred while sending to the backend.", "08006")));
+        }
+        /** The I/O error masked by the failed rollback on the (already evicted) connection: what DatabaseOutageIT observed. */
+        @GetMapping("/probe/rollback-down") void rollbackDown() {
+            throw new org.springframework.orm.jpa.JpaSystemException(new RuntimeException("Unable to rollback against JDBC Connection",
+                new java.sql.SQLException("Connection is closed")));
+        }
+        @GetMapping("/probe/tx-down") void txDown() {
+            throw new org.springframework.transaction.CannotCreateTransactionException("Could not open JPA EntityManager for transaction",
+                new RuntimeException(new java.net.ConnectException("Connection refused to db.internal:5432")));
+        }
     }
 
     private final MockMvc mvc = MockMvcBuilders.standaloneSetup(new Probe()).setControllerAdvice(new ApiExceptionHandler()).build();
@@ -59,6 +77,16 @@ class ApiExceptionHandlerTest {
         expectProblem(mvc.perform(get("/probe/boom")), 500, "INTERNAL")
             .andExpect(content().string(not(containsString("secret"))))
             .andExpect(content().string(not(containsString("@example.com"))));
+    }
+
+    /** A database that is briefly unreachable (Neon cold start, dropped connection) is a retryable 503, not a 500 bug. */
+    @Test void databaseUnavailableIs503WithRetryAfterAndIsAWarningNotAnError(CapturedOutput output) throws Exception {
+        for (String path : new String[] {"/probe/db-down", "/probe/tx-down", "/probe/io-down", "/probe/rollback-down"})
+            expectProblem(mvc.perform(get(path)), 503, "SERVICE_UNAVAILABLE")
+                .andExpect(header().string("Retry-After", "5"))
+                .andExpect(content().string(not(containsString("Hikari"))))
+                .andExpect(content().string(not(containsString("5432"))));
+        assertThat(output.getOut()).contains("WARN").contains("database unavailable").doesNotContain("ERROR").doesNotContain("db.internal");
     }
 
     @Test void frameworkServerErrorIs500ProblemAndIsLogged(CapturedOutput output) throws Exception {

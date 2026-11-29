@@ -31,8 +31,8 @@ public final class Problems {
             case 405 -> of(ErrorCode.METHOD_NOT_ALLOWED, "This method is not supported for this resource.");
             case 406 -> of(ErrorCode.NOT_ACCEPTABLE, "No acceptable representation is available.");
             case 415 -> of(ErrorCode.UNSUPPORTED_MEDIA_TYPE, "This content type is not supported.");
-            // Unmapped statuses deliberately collapse to a coherent code (413 -> 400, 503 -> 500) until
-            // PAYLOAD_TOO_LARGE / SERVICE_UNAVAILABLE codes are actually needed.
+            case 503 -> of(ErrorCode.SERVICE_UNAVAILABLE, "The service is briefly unavailable. Please try again in a few seconds.");
+            // Other unmapped statuses deliberately collapse to a coherent code (413 -> 400) until one is actually needed.
             default -> status.is4xxClientError() ? of(ErrorCode.VALIDATION_FAILED, "Request validation failed.")
                                                  : of(ErrorCode.INTERNAL, "Something went wrong. Please try again.");
         };

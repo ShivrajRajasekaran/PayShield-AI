@@ -46,6 +46,8 @@ final class Evaluation {
         md.append("## Test split — headline\n\nScores are probabilities for the model and riskIndex/100 for the rules (an index, not a calibrated "
             + "probability, so its Brier score is shown only for reference). Warn = score ≥ cut-off.\n\n");
         table(md, s.test(), tribuo, rules);
+        confusion(md, s.test(), tribuo, rules);
+        calibration(md, s.test(), tribuo);
 
         Set<Set<EpisodeType>> seenInTrain = s.train().stream().map(Evaluation::combo).collect(Collectors.toSet());
         section(md, "Normal traffic (no incident active)", s.test(), e -> !e.degraded(), tribuo, rules);
@@ -87,6 +89,35 @@ final class Evaluation {
             }
         }
         md.append(String.format(Locale.ROOT, "%nChance level for PR-AUC = prevalence = %.4f.%n%n", prevalence(xs)));
+    }
+
+    /** Positive = delayed (no verified confirmation within the deadline); a warning is a positive prediction. */
+    private static void confusion(StringBuilder md, List<Example> xs, RiskPredictor tribuo, RiskPredictor rules) {
+        md.append("### Test split — confusion matrix, F1 and false-positive rate\n\nPositive = delayed payment. TP = warned and delayed; "
+            + "FP = warned but confirmed on time; FN = delayed without a warning; TN = quiet and on time. FPR = FP / (FP + TN): "
+            + "the share of healthy payments that were warned anyway.\n\n")
+          .append("| Predictor | Cut-off | TP | FP | FN | TN | Precision | Recall | F1 | FPR |\n|---|---|---:|---:|---:|---:|---:|---:|---:|---:|\n");
+        boolean[] y = Trainer.labels(xs);
+        for (var p : List.of(tribuo, rules)) {
+            double[] sc = scores(xs, p);
+            for (int c : CUTOFFS) {
+                var r = Metrics.report(sc, y, c / 100.0);
+                md.append(String.format(Locale.ROOT, "| %s | ≥ %d | %d | %d | %d | %d | %s | %.3f | %s | %.3f |%n", p.version(), c,
+                    r.truePositives(), r.falsePositives(), r.falseNegatives(), r.trueNegatives(), fmt(r.precision()), r.recall(), fmt(r.f1()),
+                    r.falsePositiveRate()));
+            }
+        }
+        md.append('\n');
+    }
+
+    /** Reliability of the model's probabilities (the rules' index is not a probability, so it has no calibration to check). */
+    private static void calibration(StringBuilder md, List<Example> xs, RiskPredictor tribuo) {
+        md.append("### Test split — probability calibration (").append(tribuo.version()).append(")\n\n")
+          .append("A calibrated model's mean predicted probability matches the observed delay rate in each bin.\n\n")
+          .append("| Predicted probability | Payments | Mean predicted | Observed delay rate |\n|---|---:|---:|---:|\n");
+        for (var b : Metrics.calibration(scores(xs, tribuo), Trainer.labels(xs), new double[]{0, 0.02, 0.05, 0.10, 0.20, 0.30, 0.50, 1.0}))
+            md.append(String.format(Locale.ROOT, "| %.2f – %.2f | %d | %.3f | %.3f |%n", b.lo(), b.hi(), b.count(), b.meanPredicted(), b.observedRate()));
+        md.append('\n');
     }
 
     /** Calibrated probability for the model; riskIndex/100 for an uncalibrated predictor. */

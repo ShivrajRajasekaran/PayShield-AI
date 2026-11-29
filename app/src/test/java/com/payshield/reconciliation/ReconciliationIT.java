@@ -159,6 +159,34 @@ class ReconciliationIT extends IntegrationTestBase {
     /** A fresh job instance has a new owner id: exactly what a restarted process (or a second node) looks like. */
     ReconciliationJob restartedWorker() { return new ReconciliationJob(opener, claimer, service, verification, expiry, props, meters, clock); }
 
+    /**
+     * Render Free suspends an idle app: no worker runs while it sleeps, but time (and the provider) move on. The FIRST run of
+     * the woken process (the scheduler fires it right after startup) settles everything that was in flight from verified
+     * provider answers, exactly once, and later runs (or a second process) change nothing.
+     */
+    @Test void afterAnHourAsleepTheFirstRunOfTheWokenProcessSettlesWhatWasInFlightExactlyOnce() {
+        var lostCallback = dueAttempt("PENDING", "NOT_CREDITED");     // success webhook never arrived before the app slept
+        var unknownStart = dueAttempt("UNKNOWN", "NOT_CREDITED");     // initiation outcome unknown when it slept
+        var creditFailed = dueAttempt("SUCCEEDED", "CREDIT_EXCEPTION");
+        lookupReturns(lostCallback, "SUCCEEDED");
+        lookupReturns(unknownStart, "FAILED");
+        clock.advance(Duration.ofHours(1));                            // asleep: nothing ran, longer than the 30 min SLA
+
+        var woken = restartedWorker();
+        woken.runOnce();
+        assertThat(fx.entries(lostCallback, "CREDIT")).isEqualTo(1);
+        assertThat(attemptColumn(unknownStart, "provider_status")).isEqualTo("FAILED");
+        assertThat(fx.entries(unknownStart, "CREDIT")).isZero();      // never credited without the provider's word
+        assertThat(fx.entries(creditFailed, "CREDIT")).isEqualTo(1);   // verified earlier: credited without a provider call
+        assertThat(lookups(creditFailed)).isZero();
+        for (var a : List.of(lostCallback, unknownStart, creditFailed)) assertThat(caseColumn(a, "status")).isEqualTo("RESOLVED");
+
+        woken.runOnce(); restartedWorker().runOnce();
+        assertThat(fx.entries(lostCallback, "CREDIT")).isEqualTo(1);
+        assertThat(fx.entries(creditFailed, "CREDIT")).isEqualTo(1);
+        assertThat(lookups(lostCallback)).isEqualTo(1);                // resolved cases are not asked about again
+    }
+
     /** The worker died after leasing the case but before asking the provider: the durable case waits out the lease, then recovers. */
     @Test void aWorkerThatDiesAfterClaimingIsReplacedOnceItsLeaseExpires() {
         var a = dueAttempt("PENDING", "NOT_CREDITED");

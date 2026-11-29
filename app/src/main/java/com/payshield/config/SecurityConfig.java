@@ -2,7 +2,10 @@ package com.payshield.config;
 
 import com.payshield.common.error.ErrorCode;
 import com.payshield.common.error.Problems;
+import com.payshield.common.web.ApiRateLimitFilter;
 import com.payshield.identity.LoginThrottle;
+import java.time.Clock;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import com.payshield.identity.LoginThrottleFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -40,8 +43,11 @@ public class SecurityConfig {
     static final String DOCS_UI_CSP = CSP.replace("style-src 'self';", "style-src 'self' 'unsafe-inline';");
 
     @Bean
-    SecurityFilterChain web(HttpSecurity http, LoginThrottle throttle) throws Exception {
+    SecurityFilterChain web(HttpSecurity http, LoginThrottle throttle, RateLimitProperties limits, Clock clock) throws Exception {
         var loginThrottle = new LoginThrottleFilter(throttle);   // brute-force brake on POST /login (after CSRF, before the password check)
+        // per-client API budgets (prod): after authorisation, so an anonymous flood is refused before it costs a budget lookup
+        if (limits.enabled())
+            http.addFilterAfter(new ApiRateLimitFilter(limits.apiPerMinute(), limits.writesPerMinute(), clock), AuthorizationFilter.class);
         // Machine clients (fetch, scrapers): 401/403 ProblemDetail, never a 302 to the HTML sign-in page.
         RequestMatcher api = new OrRequestMatcher(PathPatternRequestMatcher.withDefaults().matcher("/api/**"),
                                                   PathPatternRequestMatcher.withDefaults().matcher("/actuator/**"),
@@ -54,7 +60,10 @@ public class SecurityConfig {
         return http
             .authorizeHttpRequests(a -> a
                 .requestMatchers("/css/**", "/js/**", "/fonts/**", "/img/**", "/webjars/**", "/login", "/error").permitAll()
+                // prod asset chain: ES modules live under a per-build prefix (/{version}/js/...) so relative imports keep it
+                .requestMatchers("/{version:[0-9a-z]+}/js/**").permitAll()
                 .requestMatchers(HttpMethod.POST, WEBHOOKS).permitAll()          // authenticated by HMAC, not session
+                .requestMatchers(HttpMethod.POST, "/demo/guest").permitAll()     // public demo (CSRF still required; 404 when disabled)
                 .requestMatchers("/actuator/health/**").permitAll()
                 .requestMatchers("/admin/**", "/api/v1/admin/**", "/actuator/**").hasRole("ADMIN")
                 .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").hasRole("ADMIN")   // API docs: admins only

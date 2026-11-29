@@ -42,7 +42,7 @@ public class RiskService {
         if (!intent.isPayable(now)) throw new PayShieldException(ErrorCode.INTENT_NOT_PAYABLE, "This top-up can no longer be paid.");
         rechecks.acquire(intentId, now);
         var collected = collector.collect(intent.getAmountPaise(), client, now);
-        var d = policy.decide(collected, predictor::predict);
+        var d = policy.decide(collected, this::timedPredict);
         var a = new RiskAssessment(UUID.randomUUID(), intentId, d.riskIndex(), d.level(), d.hardOutage(), d.reasons(), d.modelVersion(),
                                    d.telemetryComplete(), now, now.plus(props.assessmentTtl()), null);
         repo.insert(a, json.writeValueAsString(collected.raw()));
@@ -51,6 +51,14 @@ public class RiskService {
         meters.counter("payshield.risk.assessments", "level", a.level().name(), "model", a.modelVersion(), "hardOutage", String.valueOf(a.hardOutage()))
             .increment();
         return new Assessed(a, RiskSignals.of(collected));
+    }
+
+    /** {@code payshield.risk.inference{model}}: wall time of one prediction, including the budget fallback to rules-v1. */
+    private com.payshield.riskmodel.RiskPrediction timedPredict(com.payshield.riskmodel.PaymentFeatures f) {
+        var sample = io.micrometer.core.instrument.Timer.start(meters);
+        var prediction = predictor.predict(f);
+        sample.stop(meters.timer("payshield.risk.inference", "model", prediction.modelVersion()));
+        return prediction;
     }
 
     public Optional<RiskAssessment> latest(UUID intentId) { return repo.latest(intentId); }
